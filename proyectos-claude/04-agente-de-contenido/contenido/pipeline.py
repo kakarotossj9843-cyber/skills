@@ -8,6 +8,7 @@ import json
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -26,9 +27,9 @@ STEPS = [
 ]
 
 WEB_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 12,
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 5,   # menos búsquedas = mucho menos espera
      "user_location": {"type": "approximate", "country": config.PAIS, "timezone": config.TIMEZONE}},
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 8, "max_content_tokens": 20000},
+    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 3, "max_content_tokens": 12000},
 ]
 
 COMMON = dict(
@@ -37,6 +38,8 @@ COMMON = dict(
     fallbacks="default",
     thinking={"type": "adaptive"},
 )
+if config.MODO_RAPIDO:  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
+    COMMON["speed"] = "fast"
 
 GUIONES_SCHEMA = {
     "type": "object",
@@ -113,7 +116,7 @@ def _research(night: Night, sid: str, system: str, prompt: str, expected_searche
     """Paso con búsqueda web; el progreso avanza con cada búsqueda/lectura que hace Claude."""
     night.update(sid, estado="trabajando", progreso=0.05, detalle="Pensando por dónde empezar…")
     runner = client.beta.messages.tool_runner(
-        **COMMON, max_tokens=16000, output_config={"effort": "high"}, system=system, tools=WEB_TOOLS,
+        **COMMON, max_tokens=16000, output_config={"effort": "medium"}, system=system, tools=WEB_TOOLS,
         messages=[{"role": "user", "content": prompt}], max_iterations=20,
     )
     uses, last = 0, None
@@ -138,6 +141,7 @@ def investigar_competencia(night: Night) -> str:
                 "datos: si algo no lo encuentras, dilo."),
         prompt=(f"Nicho: {config.NICHO}. Plataforma: {config.PLATAFORMA}. Competidores: {comp}.\n\n"
                 "Investiga qué están publicando estos creadores/marcas últimamente (últimas 1-2 semanas si es posible). "
+                "Ve al grano: como mucho 4 búsquedas, y lee una página solo si el resultado no basta. "
                 "Devuélveme un informe en Markdown con:\n"
                 "## Qué están publicando\n(por competidor: temas, formatos, frecuencia)\n"
                 "## Lo que mejor les funciona\n(ganchos, formatos y temas que se repiten o tienen más tracción)\n"
@@ -155,7 +159,7 @@ def mirar_noticias(night: Night) -> str:
         system="Eres editor de actualidad. Solo das noticias verificadas con búsqueda web, con fecha y enlace.",
         prompt=(f"Hoy es {_now().strftime('%A %d/%m/%Y')}. Busca las noticias más importantes de las últimas 24-48 horas "
                 f"sobre: {config.NICHO}. Prioriza lo que le interesaría a la audiencia de {config.PLATAFORMA} "
-                f"en {config.IDIOMA}.\n\nDevuélveme en Markdown las 5-8 mejores, cada una así:\n"
+                f"en {config.IDIOMA}. Ve al grano: como mucho 4 búsquedas.\n\nDevuélveme en Markdown las 5-8 mejores, cada una así:\n"
                 "### Titular\n- **Qué ha pasado:** 2 frases\n- **Por qué importa a mi audiencia:** 1 frase\n"
                 "- **Ángulo para un vídeo:** 1 frase\n- **Fuente:** enlace (fecha)\n"),
         expected_searches=8,
@@ -164,30 +168,53 @@ def mirar_noticias(night: Night) -> str:
     return out
 
 
-def escribir_guiones(night: Night, competencia: str, noticias: str) -> list[dict]:
-    night.update("guiones", estado="trabajando", progreso=0.1, detalle=f"Escribiendo {config.NUM_GUIONES} guiones…")
-    marca = config.marca() or "(sin guía de marca: tono cercano, directo y útil)"
-    with client.beta.messages.stream(
-        **COMMON, max_tokens=32000, output_config={"effort": "high", "format": {"type": "json_schema", "schema": GUIONES_SCHEMA}},
+GUION_SCHEMA = GUIONES_SCHEMA["properties"]["guiones"]["items"]
+ANGULOS = [
+    "basado en la noticia más fuerte de hoy",
+    "basado en un hueco que deja la competencia",
+    "tutorial práctico o lista de consejos accionables",
+    "opinión o mito que desmontar",
+    "storytelling: un caso real contado como historia",
+    "comparativa o antes/después",
+]
+
+
+def _un_guion(i: int, total: int, marca: str, competencia: str, noticias: str) -> dict:
+    """Escribe UN guion. Se lanzan todos a la vez: el paso tarda lo que tarda un guion, no la suma."""
+    msg = client.beta.messages.create(
+        **COMMON, max_tokens=8000, output_config={"effort": "medium", "format": {"type": "json_schema", "schema": GUION_SCHEMA}},
         system=(f"Eres guionista de vídeos cortos virales para {config.PLATAFORMA}, en {config.IDIOMA}. "
                 "Escribes como habla una persona, frases cortas, sin relleno, con un gancho brutal en los primeros 2 "
                 "segundos y un ritmo que retiene hasta el final. Nada de clickbait falso: todo dato debe venir de la "
                 "investigación que te paso.\n\n<marca>\n" + marca + "\n</marca>"),
         messages=[{"role": "user", "content": (
-            f"Escribe {config.NUM_GUIONES} guiones distintos para mañana (mezcla formatos: al menos uno basado en una "
-            "noticia y otro en un hueco que deja la competencia).\n\n"
+            f"Escribe el guion {i + 1} de {total} para mañana. Enfoque de este guion: {ANGULOS[i % len(ANGULOS)]} "
+            "(los otros guiones usan enfoques distintos, así que no repitas tema con ellos). Guion de 30-60 segundos.\n\n"
             f"<competencia>\n{competencia}\n</competencia>\n\n<noticias>\n{noticias}\n</noticias>")}],
-    ) as stream:
-        chars = 0
-        for event in stream:
-            if event.type == "content_block_delta" and getattr(event.delta, "type", "") == "text_delta":
-                chars += len(event.delta.text)
-                if chars % 400 < len(event.delta.text):
-                    night.update("guiones", progreso=min(0.95, 0.1 + 0.85 * chars / (1800 * config.NUM_GUIONES)))
-        msg = stream.get_final_message()
+    )
     if msg.stop_reason == "refusal":
-        raise RuntimeError("Claude no pudo escribir los guiones")
-    guiones = json.loads(_text(msg))["guiones"]
+        raise RuntimeError("Claude no pudo escribir un guion")
+    return json.loads(_text(msg))
+
+
+def escribir_guiones(night: Night, competencia: str, noticias: str) -> list[dict]:
+    total = config.NUM_GUIONES
+    night.update("guiones", estado="trabajando", progreso=0.1, detalle=f"Escribiendo {total} guiones a la vez…")
+    marca = config.marca() or "(sin guía de marca: tono cercano, directo y útil)"
+    guiones: list[dict | None] = [None] * total
+    hechos = 0
+    with ThreadPoolExecutor(max_workers=min(total, 6)) as pool:
+        futuros = {pool.submit(_un_guion, i, total, marca, competencia, noticias): i for i in range(total)}
+        for f in as_completed(futuros):
+            try:
+                guiones[futuros[f]] = f.result()
+            except Exception as e:  # noqa: BLE001  un guion fallido no tumba los demás
+                log.warning("Falló el guion %s: %s", futuros[f] + 1, e)
+            hechos += 1
+            night.update("guiones", progreso=0.1 + 0.85 * hechos / total, detalle=f"{hechos} de {total} guiones listos")
+    guiones = [g for g in guiones if g]
+    if not guiones:
+        raise RuntimeError("No se pudo escribir ningún guion")
     night.write("guiones.json", json.dumps(guiones, ensure_ascii=False, indent=2))
     md = [f"# Guiones para {config.PLATAFORMA} — {night.day}\n"]
     for i, g in enumerate(guiones, 1):

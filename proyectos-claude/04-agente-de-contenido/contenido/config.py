@@ -26,6 +26,7 @@ HORA = _get("HORA", "03:00")  # a qué hora trabaja cada noche
 TIMEZONE = _get("TIMEZONE", "Europe/Madrid")
 NOTIFY_WEBHOOK = _get("NOTIFY_WEBHOOK")  # opcional: webhook de Slack/Discord para avisarte al terminar
 WEB_TOKEN = _get("CONTENIDO_WEB_TOKEN")
+MODO_RAPIDO = _get("MODO_RAPIDO", "false").lower() == "true"  # fast mode de Claude (más caro)
 
 MARCA_FILE = ROOT / "marca.md"
 OUT = Path(_get("SALIDAS", str(ROOT / "salidas")))

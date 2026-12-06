@@ -23,18 +23,21 @@ MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
 client = anthropic.Anthropic()
 
 COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default", thinking={"type": "adaptive"})
+if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
+    COMMON["speed"] = "fast"
 
 WEB_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 10},
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 6, "max_content_tokens": 20000},
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 4},   # menos búsquedas = mucho menos espera
+    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 2, "max_content_tokens": 12000},
 ]
 
 SUBAGENTS = {
     "busca": {
-        "nombre": "Busca", "effort": "medium", "web": True,
+        "nombre": "Busca", "effort": "low", "web": True,
         "system": ("Eres «Busca», el investigador del equipo. Buscas en internet información actual y fiable, contrastas "
                    "fuentes y nunca inventas. Guarda tu investigación en un archivo .md (con enlaces a las fuentes) con "
-                   "guardar_archivo y termina con un resumen de 3-6 líneas de lo más importante y el nombre del archivo."),
+                   "guardar_archivo y termina con un resumen de 3-6 líneas de lo más importante y el nombre del archivo. "
+                   "Ve al grano: como mucho 3 búsquedas, y lee una página solo si los resultados no bastan."),
     },
     "escribe": {
         "nombre": "Escribe", "effort": "medium", "web": False,
@@ -52,7 +55,7 @@ SUBAGENTS = {
                    "guardar_archivo (.html o .svg) y termina diciendo qué archivo has creado."),
     },
     "revisa": {
-        "nombre": "Revisa", "effort": "medium", "web": False,
+        "nombre": "Revisa", "effort": "low", "web": False,
         "system": ("Eres «Revisa», el control de calidad del equipo. Lees los archivos que te indiquen y los compruebas "
                    "contra el encargo original: errores, datos sin fuente, faltas de ortografía, tono, claridad, que el "
                    "diseño use los textos correctos y sea legible. Responde SIEMPRE empezando por «VEREDICTO: APROBADO» o "
@@ -71,10 +74,12 @@ Tu equipo:
 
 Cómo trabajas:
 1. Divide el encargo en tareas. Usa `delegar` con varias tareas a la vez cuando sean independientes (se ejecutan en paralelo).
+   Prioriza la rapidez: en la primera llamada lanza juntos todo lo que no dependa de otra cosa (por ejemplo, Busca y un
+   primer borrador de Escribe), y no pidas investigación si el encargo no la necesita.
 2. Cada subagente empieza de cero: en cada tarea dale TODO el contexto que necesita (objetivo, público, tono, idioma,
    formato, nombres exactos de archivos a leer y a crear).
-3. Antes de entregar, manda SIEMPRE el resultado a `revisa`. Si pide cambios, delega las correcciones y vuelve a revisar
-   (máximo 2 rondas de corrección).
+3. Antes de entregar, manda SIEMPRE el resultado a `revisa`. Si pide cambios importantes, delega UNA ronda de
+   correcciones y entrega sin volver a revisar. Los detalles menores no merecen otra ronda.
 4. Termina llamando a `entregar` con un resumen para el usuario y la lista de archivos finales. No hagas tú el trabajo
    de los especialistas: tú planificas, coordinas y decides.
 5. Escribe tus mensajes al usuario en español, breves."""
@@ -200,7 +205,7 @@ def run_job(job: Job) -> None:
     job.event("jefe", "inicio", job.data["encargo"])
     try:
         runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_JEFE, max_tokens=16000, output_config={"effort": "high"},
+            **COMMON, model=MODEL_JEFE, max_tokens=16000, output_config={"effort": "medium"},
             system=JEFE_SYSTEM, tools=[delegar, entregar, *_file_tools(job, can_write=False)],
             messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS * 3,
         )
