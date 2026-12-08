@@ -162,3 +162,26 @@ def test_estado_y_aviso_sin_clave(mods, monkeypatch):
         assert c.get("/api/estado").json()["clave"] is False
         r = c.post("/api/trabajos", json={"encargo": "algo que hacer"})
         assert r.status_code == 400 and "clave" in r.json()["detail"]
+
+
+def test_ahorro_recorta_lecturas_e_informes(mods, monkeypatch):
+    job, team, _ = mods
+    monkeypatch.setattr(team, "MAX_READ", 50)
+    j = job.Job("prueba de recortes")
+    j.write_file("grande.md", "x" * 500)
+    leer = [t for t in team._file_tools(j, False) if t.name == "leer_archivo"][0]
+    out = leer.call({"nombre": "grande.md"})
+    assert len(out) < 200 and "recortado" in out
+
+
+def test_modo_economico_configura_ahorro(monkeypatch):
+    monkeypatch.setenv("EQUIPO_ECONOMICO", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.delenv("EQUIPO_PROVIDER", raising=False)
+    from equipo import engine, job, team
+    for m in (engine, job, team):
+        importlib.reload(m)
+    assert team.SUB_ITERS == 8 and team.MAX_RESULT == 600 and team.MAX_OUT == 4000 and job.MAX_TOKENS == 100000
+    monkeypatch.delenv("EQUIPO_ECONOMICO")
+    for m in (engine, job, team):
+        importlib.reload(m)

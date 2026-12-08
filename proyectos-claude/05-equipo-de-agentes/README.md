@@ -49,7 +49,7 @@ que soporte llamadas a herramientas (*tool calling*).
 - **Cancelar**: el botón «Cancelar trabajo» de la web detiene al equipo; los archivos ya creados se conservan.
 - **Tope de gasto**: `EQUIPO_MAX_TOKENS=600000` detiene el trabajo al llegar a ese total de tokens.
 - Si el servidor se cierra a mitad de un trabajo, al arrancar de nuevo se marca como interrumpido (ya no se queda «trabajando» para siempre).
-- **Modo económico** para probar: `EQUIPO_ECONOMICO=true` usa Haiku, respuestas cortas, 1 búsqueda web y un tope de 100K tokens por trabajo.
+- **Modo económico** para probar: `EQUIPO_ECONOMICO=true` usa Haiku, respuestas cortas, 1 búsqueda web, el jefe usa el mínimo de agentes (Revisa solo si hace falta), lecturas e informes recortados y un tope de 100K tokens por trabajo.
 - Pruebas (sin red ni clave): `pip install pytest httpx && pytest tests`
 
 ## Seguridad

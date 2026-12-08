@@ -24,7 +24,16 @@ _DEF_MODEL = os.getenv("EQUIPO_MODELO", "gpt-4o-mini") if engine.PROVIDER == "op
 MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", _DEF_MODEL)
 MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", _DEF_MODEL)
 MAX_OUT = 4000 if ECONOMICO else 16000
+# Menos tokens: lo que un agente lee o devuelve entra en el contexto de TODAS las llamadas siguientes.
+MAX_READ = 6000 if ECONOMICO else 40000      # caracteres que devuelve leer_archivo
+MAX_RESULT = 600 if ECONOMICO else 4000      # caracteres del informe de cada subagente al jefe (el trabajo va en archivos)
+SUB_ITERS = 8 if ECONOMICO else 25
+ECO_SUB = ("\n\nMODO AHORRO: sé breve. Archivos concisos (lo justo para cumplir el encargo), sin repetir contenido, "
+           "no releas archivos innecesariamente y termina con un informe de máximo 3 líneas.")
+ECO_JEFE = ("\n\nMODO AHORRO: usa el MÍNIMO de subagentes y de llamadas. Encargos cortos y concretos. Solo llama a `revisa` si el "
+            "encargo es importante o lo pide; no hagas rondas de correcciones. Entrega en cuanto tengas el resultado.")
 MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
+BOSS_ITERS = 6 if ECONOMICO else MAX_ROUNDS * 3
 
 COMMON = {} if engine.PROVIDER == "openai" else dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
 if not ECONOMICO and engine.PROVIDER == "anthropic":
@@ -117,7 +126,8 @@ def _file_tools(job: Job, can_write: bool):
             nombre: Nombre del archivo (ej. 'investigacion.md').
         """
         try:
-            return job.read_file(nombre)
+            t = job.read_file(nombre)
+            return t if len(t) <= MAX_READ else t[:MAX_READ] + f"\n[...recortado: el archivo tiene {len(t)} caracteres]"
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}. Archivos: {job.list_files()}"
 
@@ -156,17 +166,19 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
     job.event(key, "inicio", tarea)
     try:
         tools = _file_tools(job, can_write=key != "revisa")
-        system = spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}"
+        system = spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}" + (ECO_SUB if ECONOMICO else "")
         if spec["web"] and engine.PROVIDER != "anthropic":
             system += ("\n\nIMPORTANTE: en este equipo NO tienes acceso a internet. Trabaja con lo que sabes, di claramente "
                        "que no has podido consultar fuentes actuales y no inventes enlaces ni datos recientes.")
         web = WEB_TOOLS if spec["web"] and engine.PROVIDER == "anthropic" else []
         result = engine.get_loop()(
-            job, system=system, user=tarea, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=25,
+            job, system=system, user=tarea, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=SUB_ITERS,
             extra={**COMMON, **_effort(spec["effort"])}, describe=_describe,
             on_action=lambda d: job.event(key, "accion", d)) or "Hecho."
         job.event(key, "resultado", result)
         job.set_agent(key, "hecho")
+        if len(result) > MAX_RESULT:  # el jefe no necesita el informe entero: el trabajo está en los archivos
+            result = result[:MAX_RESULT] + " [...recortado; lee los archivos para ver el detalle]"
         return result
     except Cancelado as e:
         job.event(key, "error", str(e))
@@ -223,8 +235,8 @@ def run_job(job: Job) -> None:
     job.event("jefe", "inicio", job.data["encargo"])
     try:
         engine.get_loop()(
-            job, system=JEFE_SYSTEM, user=job.data["encargo"], tools=[delegar, entregar, *_file_tools(job, can_write=False)],
-            web=[], model=MODEL_JEFE, max_tokens=MAX_OUT, max_iters=MAX_ROUNDS * 3,
+            job, system=JEFE_SYSTEM + (ECO_JEFE if ECONOMICO else ""), user=job.data["encargo"], tools=[delegar, entregar, *_file_tools(job, can_write=False)],
+            web=[], model=MODEL_JEFE, max_tokens=MAX_OUT, max_iters=BOSS_ITERS,
             extra={**COMMON, **_effort("medium")}, describe=lambda b: None,
             on_text=lambda t: job.event("jefe", "mensaje", t), done=lambda: bool(delivered))
         job.set_agent("jefe", "hecho")
