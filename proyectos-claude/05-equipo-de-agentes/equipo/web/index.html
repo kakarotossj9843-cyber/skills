@@ -89,6 +89,14 @@
   button:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline:2px solid var(--orange-2); outline-offset:2px; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .hint { color:var(--muted); font-size:12px; }
+  .keybox { max-width:760px; margin:0 auto 18px; padding:12px 16px; border-radius:14px; border:1px solid var(--orange); background:var(--card-2); font-size:14px; line-height:1.5; }
+  .keybox[hidden] { display:none; }
+  .keybox b { color:var(--orange); }
+  .keybox ul { margin:8px 0 0; padding-left:18px; color:var(--text-2); }
+  .keybox a, .keylink a { color:var(--orange-2); }
+  .keylink { text-align:center; font-size:12.5px; color:var(--muted); margin-top:14px; }
+  .keylink details { display:inline-block; text-align:left; }
+  .keylink summary { cursor:pointer; text-align:center; }
   @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -101,6 +109,11 @@
 <div class="wrap">
   <h1>Equipo de agentes</h1>
   <div class="lead">Le das un encargo al jefe; él lo reparte entre sus subagentes, que trabajan a la vez, y te entrega el resultado revisado.</div>
+
+  <div class="keybox" id="keybox" role="alert" hidden>
+    <b>Falta la clave de API.</b> El equipo necesita una para funcionar. Consíguela aquí, pégala en el archivo <code>.env</code> y reinicia el servidor:
+    <div id="keylist-warn"></div>
+  </div>
 
   <div class="org" id="org">
     <svg class="links" id="links"></svg>
@@ -127,6 +140,10 @@
       <button class="ghost" id="stop" hidden>Cancelar trabajo</button>
       <button class="primary" id="go">Encargar</button>
     </div>
+  </div>
+
+  <div class="keylink">
+    <details><summary>🔑 ¿Cómo obtengo una clave?</summary><div id="keylist"></div></details>
   </div>
 
   <div class="cols">
@@ -247,6 +264,17 @@ $('stop').onclick = async () => {
   $('stop').disabled = false;
 };
 $('encargo').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('go').click(); });
+const KEYS = [
+  ['Anthropic (Claude)', 'https://console.anthropic.com/settings/keys', 'ANTHROPIC_API_KEY=sk-ant-…  · de pago, con saldo'],
+  ['Google Gemini', 'https://aistudio.google.com/apikey', 'EQUIPO_PROVIDER=openai · EQUIPO_API_KEY=… · tiene capa gratuita con límites'],
+  ['Groq', 'https://console.groq.com/keys', 'EQUIPO_PROVIDER=openai · EQUIPO_API_KEY=… · tiene capa gratuita con límites'],
+  ['OpenRouter', 'https://openrouter.ai/keys', 'EQUIPO_PROVIDER=openai · EQUIPO_API_KEY=… · varios modelos, algunos gratis'],
+  ['OpenAI', 'https://platform.openai.com/api-keys', 'EQUIPO_PROVIDER=openai · EQUIPO_API_KEY=… · de pago'],
+  ['Ollama (sin clave, gratis)', 'https://ollama.com/download', 'EQUIPO_PROVIDER=openai · EQUIPO_BASE_URL=http://localhost:11434/v1 · corre en tu ordenador'],
+];
+const keyHtml = '<ul>' + KEYS.map(([n, u, how]) => `<li><a href="${u}" target="_blank" rel="noopener noreferrer">${esc(n)} ↗</a><br><small>${esc(how)}</small></li>`).join('') + '</ul><small>Detalles en el archivo .env.example.</small>';
+$('keylist').innerHTML = keyHtml; $('keylist-warn').innerHTML = keyHtml;
+api('api/estado').then(e => { $('keybox').hidden = e.clave; }).catch(() => {});
 addEventListener('resize', () => drawLinks());
 drawLinks(); loadJobs(true);
 </script>

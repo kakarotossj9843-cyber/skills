@@ -109,5 +109,12 @@ def describe_call(name: str, args: dict) -> str | None:
     return None
 
 
+def has_key() -> bool:
+    """¿Hay con qué conectar? (Ollama y LM Studio no piden clave: basta con indicar su dirección.)"""
+    if PROVIDER == "openai":
+        return bool(OPENAI_KEY or BASE_URL)
+    return bool(os.getenv("ANTHROPIC_API_KEY"))
+
+
 def get_loop() -> Loop:
     return loop_openai if PROVIDER == "openai" else loop_anthropic

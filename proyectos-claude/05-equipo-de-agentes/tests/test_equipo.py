@@ -151,3 +151,14 @@ def test_eleccion_automatica_de_proveedor(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
     importlib.reload(engine)
     assert engine.PROVIDER == "anthropic"
+
+
+def test_estado_y_aviso_sin_clave(mods, monkeypatch):
+    from fastapi.testclient import TestClient
+    from equipo import engine
+    *_, server = mods
+    monkeypatch.setattr(engine, "has_key", lambda: False)
+    with TestClient(server.app) as c:
+        assert c.get("/api/estado").json()["clave"] is False
+        r = c.post("/api/trabajos", json={"encargo": "algo que hacer"})
+        assert r.status_code == 400 and "clave" in r.json()["detail"]

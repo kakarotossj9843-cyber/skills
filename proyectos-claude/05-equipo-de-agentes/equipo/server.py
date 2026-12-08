@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import team
+from . import engine, team
 from .job import JOBS_DIR, Job
 
 TOKEN = os.getenv("EQUIPO_WEB_TOKEN", "").strip()
@@ -61,8 +61,15 @@ def _run(job: Job) -> None:
             _active.pop(job.id, None)
 
 
+@app.get("/api/estado")
+def estado():
+    return {"proveedor": engine.PROVIDER, "clave": engine.has_key()}
+
+
 @app.post("/api/trabajos")
 def create(e: Encargo):
+    if not engine.has_key():
+        raise HTTPException(400, "Falta la clave de API: ponla en el archivo .env y reinicia el servidor (mira el aviso naranja de la web)")
     with _lock:
         if len(_active) >= MAX_ACTIVE:
             raise HTTPException(429, f"Ya hay {len(_active)} trabajos en marcha; espera a que terminen")
