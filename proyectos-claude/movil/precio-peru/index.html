@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Precio Perú</title>
+<style>
+  :root { --bg:#0b120e; --card:#13201a; --line:#1f3429; --text:#eafff3; --muted:#8fb3a0; --accent:#3ddc84; --warn:#ffcc66; --bad:#ff7a6b;
+    --cl-bg:#13201a; --cl-accent:#3ddc84; --cl-text:#eafff3; --cl-muted:#8fb3a0; }
+  * { box-sizing:border-box; }
+  html { background:var(--bg); }
+  body { margin:0; min-height:100vh; color:var(--text); background:var(--bg); font-family:system-ui,-apple-system,Roboto,sans-serif; padding-bottom:84px; }
+  header { padding:18px 16px 8px; display:flex; align-items:center; gap:12px; }
+  header .logo { width:40px; height:40px; border-radius:12px; background:var(--accent); color:#0b120e; font:900 18px/40px system-ui; text-align:center; }
+  header h1 { margin:0; font-size:20px; } header small { color:var(--muted); display:block; font-size:12px; }
+  main { padding:8px 16px; }
+  .aviso { background:rgba(255,204,102,.08); border:1px solid rgba(255,204,102,.35); color:var(--warn); border-radius:14px; padding:10px 12px; font-size:13px; margin:8px 0 12px; }
+  .search { display:flex; gap:8px; }
+  input, select { width:100%; font:inherit; font-size:16px; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:#0f1913; color:var(--text); }
+  button { font:inherit; font-weight:700; padding:12px 16px; border-radius:12px; border:0; background:var(--accent); color:#0b120e; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  button.sm { padding:7px 10px; font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin:10px 0; }
+  .card .t { font-weight:700; } .card .s { color:var(--muted); font-size:13px; margin-top:3px; }
+  .badge { display:inline-block; font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-right:4px; }
+  .badge.ok { border-color:var(--accent); color:var(--accent); } .badge.warn { border-color:var(--warn); color:var(--warn); }
+  .price { font-size:22px; font-weight:800; } .best { color:var(--accent); font-weight:700; font-size:12px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .empty { color:var(--muted); text-align:center; padding:26px 8px; font-size:14px; }
+  nav { position:fixed; bottom:0; left:0; right:0; background:#0f1913; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(3,1fr); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { background:none; color:var(--muted); border-radius:0; padding:12px 4px 14px; font-size:12px; font-weight:600; }
+  nav button.on { color:var(--accent); }
+  nav b { display:block; font-size:20px; margin-bottom:2px; }
+  .sheet { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:flex-end; justify-content:center; z-index:50; }
+  .sheet.open { display:flex; }
+  .sheet > div { width:min(560px,100%); max-height:90vh; overflow:auto; background:var(--card); border:1px solid var(--accent); border-radius:18px 18px 0 0; padding:16px; }
+  .sheet h3 { margin:0 0 10px; color:var(--accent); }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+  .check { width:24px; height:24px; border-radius:50%; border:2px solid var(--accent); background:transparent; padding:0; flex:none; }
+  .check.on { background:var(--accent); }
+  .done .t { text-decoration:line-through; color:var(--muted); }
+  .sum { font-size:20px; font-weight:800; margin:6px 0 2px; }
+  #mv-toast { bottom:92px !important; }  /* por encima de la barra inferior */
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">S/</div>
+  <div><h1>Precio Perú</h1><small>Compara y organiza tus compras</small></div>
+</header>
+
+<main>
+  <div class="aviso">Los precios son los que <b>tú anotas</b>. Esta app no consulta supermercados todavía: no hay precios inventados.</div>
+
+  <!-- BUSCAR -->
+  <section id="tab-buscar">
+    <div class="search">
+      <input id="q" placeholder="Ej.: 5 kilos de papa, 1 litro de aceite, certificado de nacimiento" autocomplete="off" enterkeyhint="search">
+      <button id="buscar">Buscar</button>
+    </div>
+    <div id="resultados"></div>
+  </section>
+
+  <!-- LISTA -->
+  <section id="tab-lista" hidden>
+    <div class="row"><h2 style="margin:6px 0;font-size:18px">Mi lista</h2><button class="sm ghost" onclick="abrirAgregar()">+ Añadir</button></div>
+    <div class="sum" id="lista-total"></div>
+    <div class="s" id="lista-resumen" style="color:var(--muted);font-size:13px"></div>
+    <div id="lista"></div>
+  </section>
+
+  <!-- TRÁMITES -->
+  <section id="tab-tramites" hidden>
+    <h2 style="margin:6px 0;font-size:18px">Trámites</h2>
+    <div class="aviso" style="color:var(--muted);border-color:var(--line);background:none">Los costos y enlaces oficiales los pones tú después de comprobarlos en la página de la entidad.</div>
+    <div id="tramites"></div>
+    <div class="sum" id="tramites-total"></div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-t="tab-buscar"><b>🔎</b>Comparar</button>
+  <button data-t="tab-lista"><b>🛒</b>Mi lista</button>
+  <button data-t="tab-tramites"><b>📄</b>Trámites</button>
+</nav>
+
+<!-- Anotar precio -->
+<div class="sheet" id="sh-anotar" onclick="if(event.target===this)cerrar('sh-anotar')"><div>
+  <h3>Anotar un precio que viste</h3>
+  <label>Producto</label><input id="a-prod">
+  <label>Precio (S/)</label><input id="a-precio" type="number" inputmode="decimal" step="0.01" min="0.01">
+  <label>Cantidad del envase o bolsa</label><input id="a-cant" type="number" inputmode="decimal" step="any" value="1" min="0.001">
+  <label>Unidad</label><select id="a-unidad"></select>
+  <label>Tienda</label><input id="a-tienda" list="tiendas" placeholder="Ej.: Plaza Vea">
+  <datalist id="tiendas"></datalist>
+  <label>Fecha en que lo viste</label><input id="a-fecha" type="date">
+  <label>Enlace de la tienda (opcional)</label><input id="a-enlace" placeholder="https://...">
+  <div class="actions"><button class="ghost" onclick="cerrar('sh-anotar')">Cancelar</button><button onclick="guardarAnotacion()">Guardar</button></div>
+</div></div>
+
+<!-- Añadir a la lista -->
+<div class="sheet" id="sh-lista" onclick="if(event.target===this)cerrar('sh-lista')"><div>
+  <h3>Añadir a mi lista</h3>
+  <label>Producto</label><input id="l-nombre">
+  <label>Cantidad</label><input id="l-cant" type="number" inputmode="decimal" step="any" value="1" min="0.001">
+  <label>Unidad</label><select id="l-unidad"></select>
+  <div class="actions"><button class="ghost" onclick="cerrar('sh-lista')">Cancelar</button><button onclick="guardarLista()">Añadir</button></div>
+</div></div>
+
+<!-- Editar trámite -->
+<div class="sheet" id="sh-tramite" onclick="if(event.target===this)cerrar('sh-tramite')"><div>
+  <h3 id="tr-titulo">Trámite</h3>
+  <div class="s" id="tr-entidad" style="color:var(--muted);font-size:13px"></div>
+  <label>Costo oficial (S/) — el que comprobaste</label><input id="tr-costo" type="number" inputmode="decimal" step="0.01" min="0">
+  <label>Enlace de la página oficial</label><input id="tr-enlace" placeholder="https://www...gob.pe/...">
+  <label>Fecha en que lo comprobaste</label><input id="tr-fecha" type="date">
+  <label>Notas (requisitos, dónde pagar)</label><input id="tr-nota">
+  <div class="actions"><button class="ghost" onclick="cerrar('sh-tramite')">Cancelar</button><button onclick="guardarTramite()">Guardar</button></div>
+</div></div>
+
+<script src="comun/movil.js"></script>
+<script src="datos.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const P = () => PrecioLocal;
+const soles = (n) => 'S/ ' + Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fechaTxt = (f) => new Date(f + 'T12:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' });
+function cerrar(id) { $(id).classList.remove('open'); }
+function abrir(id) { $(id).classList.add('open'); }
+const UNIDADES = [['kg', 'kilogramo (kg)'], ['g', 'gramo (g)'], ['lb', 'libra (lb)'], ['l', 'litro (L)'], ['ml', 'mililitro (ml)'], ['und', 'unidad'], ['docena', 'docena'], ['m', 'metro'], ['paquete', 'paquete'], ['bolsa', 'bolsa'], ['caja', 'caja'], ['bandeja', 'bandeja'], ['botella', 'botella'], ['otros', 'otros']];
+for (const id of ['a-unidad', 'l-unidad']) $(id).innerHTML = UNIDADES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  ['tab-buscar', 'tab-lista', 'tab-tramites'].forEach((t) => $(t).hidden = t !== b.dataset.t);
+  if (b.dataset.t === 'tab-lista') pintarLista(); if (b.dataset.t === 'tab-tramites') pintarTramites();
+});
+
+// ---------- buscar y comparar ----------
+let ultimaBusqueda = null;
+function buscar() {
+  const txt = $('q').value.trim(); if (!txt) return;
+  const p = P().parse(txt); ultimaBusqueda = p;
+  const out = [];
+  if (p.tipo === 'tramite') {
+    const d = P().D();
+    const hits = Object.keys(d.tramites).filter((n) => P().fold(n).includes(P().fold(p.nombre)));
+    if (!hits.length) out.push(`<div class="empty">No encuentro ese trámite en la lista. Revisa la pestaña Trámites.</div>`);
+    for (const n of hits) out.push(tarjetaTramite(n, true));
+  } else {
+    const offers = P().offersFor(p.nombre);
+    const unidad = p.unidad || (offers[0] && offers[0].unidad) || 'kg';
+    const comparables = offers.filter((o) => o.por_unidad != null);
+    const base = comparables.length ? comparables[0].base : null;
+    const qtyTxt = p.cantidad ? `${p.cantidad} ${p.unidad || ''}`.trim() + ' de ' : '';
+    out.push(`<div class="s" style="color:var(--muted);font-size:13px;margin:8px 0">Buscando: <b style="color:var(--text)">${esc(qtyTxt + p.nombre)}</b></div>`);
+    if (p.nota) out.push(`<div class="aviso">${esc(p.nota)}</div>`);
+    if (!offers.length) {
+      out.push(`<div class="empty">Todavía no hay precios anotados de «${esc(p.nombre)}».<br>Cuando veas el precio en una tienda, anótalo con el botón de abajo.</div>`);
+    } else {
+      const top = comparables[0];
+      out.push(comparables.length > 1 ? `<div class="s" style="color:var(--muted);font-size:13px">Comparado por ${base} (kilo o litro). Más barato: <b style="color:var(--accent)">${esc(top.tienda)}</b>${comparables.length > 1 ? ` · diferencia de ${soles(comparables[comparables.length - 1].por_unidad - top.por_unidad)} por ${base}` : ''}</div>` : '');
+      for (const o of offers) out.push(tarjetaOferta(o, o === top));
+    }
+    out.push(`<button class="ghost" style="width:100%;margin-top:10px" onclick="anotarDesdeBusqueda()">+ Anotar un precio de «${esc(p.nombre)}»</button>`);
+  }
+  $('resultados').innerHTML = out.join('');
+}
+function tarjetaOferta(o, mejor) {
+  const porU = o.por_unidad != null ? `${soles(o.por_unidad)} por ${o.base}` : 'no comparable (indica el contenido)';
+  return `<div class="card">
+    <div class="row"><div class="t">${esc(o.tienda)}</div>${mejor ? '<span class="best">✓ MÁS BARATO</span>' : ''}</div>
+    <div class="price">${soles(o.precio)} <span style="font-size:13px;color:var(--muted)">por ${o.cantidad} ${esc(o.unidad)}</span></div>
+    <div class="s">${porU}</div>
+    <div class="s"><span class="badge warn">anotado por ti</span> visto el ${fechaTxt(o.fecha)}</div>
+    ${o.enlace ? `<div class="s"><a href="${esc(o.enlace)}" style="color:var(--accent)">Abrir la tienda ↗</a></div>` : ''}
+    <div class="row" style="margin-top:8px"><button class="sm" data-nombre="${esc(o.producto)}" data-cant="${o.cantidad}" data-unidad="${esc(o.unidad)}" onclick="anadirOferta(this.dataset.nombre, this.dataset.cant, this.dataset.unidad)">+ Lista</button></div>
+  </div>`;
+}
+function tarjetaTramite(n, mostrarBoton) {
+  const t = P().D().tramites[n];
+  const verificado = t.verificado_en && t.enlace;
+  return `<div class="card">
+    <div class="t">${esc(n)}</div>
+    <div class="s">Entidad: ${esc(t.entidad)}</div>
+    <div class="price" style="font-size:18px">${t.costo != null ? soles(t.costo) : '<span style="color:var(--muted)">costo no verificado</span>'}</div>
+    <div class="s">${verificado ? `<span class="badge ok">verificado por ti el ${fechaTxt(t.verificado_en)}</span>` : '<span class="badge warn">pendiente de verificar</span>'}</div>
+    ${t.enlace ? `<div class="s"><a href="${esc(t.enlace)}" style="color:var(--accent)">Página oficial ↗</a></div>` : ''}
+    ${t.nota ? `<div class="s">${esc(t.nota)}</div>` : ''}
+    <div class="row" style="margin-top:8px"><button class="sm ghost" onclick="editarTramite('${esc(n)}')">Editar</button></div>
+  </div>`;
+}
+
+// ---------- anotar ----------
+function abrirAnotar(prefill = {}) {
+  $('a-prod').value = prefill.producto || ''; $('a-precio').value = ''; $('a-cant').value = prefill.cantidad || 1;
+  $('a-unidad').value = prefill.unidad || 'kg'; $('a-tienda').value = ''; $('a-fecha').value = P().today(); $('a-enlace').value = '';
+  $('tiendas').innerHTML = [...new Set(P().D().obs.map((o) => o.tienda))].map((t) => `<option value="${esc(t)}">`).join('');
+  abrir('sh-anotar');
+}
+function anotarDesdeBusqueda() { const p = ultimaBusqueda || {}; abrirAnotar({ producto: p.nombre, cantidad: p.cantidad, unidad: p.unidad }); }
+function guardarAnotacion() {
+  const o = { producto: $('a-prod').value, precio: $('a-precio').value, cantidad: $('a-cant').value, unidad: $('a-unidad').value,
+    tienda: $('a-tienda').value, fecha: $('a-fecha').value, enlace: $('a-enlace').value.trim() };
+  if (!o.producto.trim()) return Movil.toast('Escribe el producto');
+  if (!(+o.precio > 0)) return Movil.toast('Pon un precio mayor que cero');
+  if (!(+o.cantidad > 0)) return Movil.toast('La cantidad debe ser mayor que cero');
+  if (o.enlace && !/^https?:\/\//.test(o.enlace)) return Movil.toast('El enlace debe empezar por https://');
+  P().annotate(o); cerrar('sh-anotar'); Movil.toast('Precio anotado');
+  if (ultimaBusqueda) { $('q').value = ultimaBusqueda.text; buscar(); }
+}
+$('buscar').onclick = buscar;
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') buscar(); });
+
+// ---------- lista ----------
+function abrirAgregar() { $('l-nombre').value = ''; $('l-cant').value = 1; abrir('sh-lista'); }
+function anadirOferta(nombre, cantidadOferta, unidadOferta) {
+  // Usa la cantidad que buscaste («2 kilos de manzana»); si no hay, la de la oferta
+  const usa = ultimaBusqueda && ultimaBusqueda.cantidad && P().fold(ultimaBusqueda.nombre) === P().fold(nombre) || (ultimaBusqueda && P().fold(nombre).includes(P().fold(ultimaBusqueda.nombre)));
+  const cant = usa && ultimaBusqueda.cantidad ? ultimaBusqueda.cantidad : cantidadOferta;
+  const un = usa && ultimaBusqueda.unidad ? ultimaBusqueda.unidad : unidadOferta;
+  P().lista.add({ nombre, cantidad: cant, unidad: un }); Movil.toast('Añadido a Mi lista');
+}
+function guardarLista() {
+  const n = $('l-nombre').value.trim(); if (!n) return Movil.toast('Escribe el producto');
+  if (!(+$('l-cant').value > 0)) return Movil.toast('La cantidad debe ser mayor que cero');
+  P().lista.add({ nombre: n, cantidad: $('l-cant').value, unidad: $('l-unidad').value }); cerrar('sh-lista'); pintarLista();
+}
+function pintarLista() {
+  const items = P().D().lista;
+  if (!items.length) { $('lista').innerHTML = `<div class="empty">Tu lista está vacía. Busca un producto y pulsa «+ Lista», o añade uno con «+ Añadir».</div>`; $('lista-total').textContent = ''; $('lista-resumen').textContent = ''; return; }
+  let total = 0, sinPrecio = 0, ahorro = 0;
+  $('lista').innerHTML = items.map((it) => {
+    const c = P().costOf(it.nombre, it.cantidad, it.unidad);
+    if (c.cost != null && !it.comprado) total += c.cost; else if (c.cost == null) sinPrecio++;
+    const ofertas = P().offersFor(it.nombre).filter((o) => o.por_unidad != null);
+    if (ofertas.length > 1 && c.cost != null) { const hi = ofertas[ofertas.length - 1]; const lo = ofertas[0]; ahorro += ((hi.precio / baseAmt(hi)) - (lo.precio / baseAmt(lo))) * baseAmt({ cantidad: it.cantidad, unidad: it.unidad }); }
+    return `<div class="card ${it.comprado ? 'done' : ''}"><div class="row">
+      <button class="check ${it.comprado ? 'on' : ''}" onclick="P().lista.toggle(${it.id}); pintarLista()" aria-label="Comprado"></button>
+      <div style="flex:1;min-width:0"><div class="t">${esc(it.nombre)} · ${it.cantidad} ${esc(it.unidad)}</div>
+        <div class="s">${c.cost != null ? `${soles(c.cost)} en ${esc(c.offer.tienda)} (anotado por ti, ${fechaTxt(c.offer.fecha)})` : esc(c.nota)}</div></div>
+      <button class="sm ghost" onclick="P().lista.remove(${it.id}); pintarLista()" aria-label="Quitar">×</button></div></div>`;
+  }).join('');
+  $('lista-total').textContent = `Total estimado: ${soles(total)}`;
+  $('lista-resumen').textContent = `${items.length} producto${items.length === 1 ? '' : 's'}${sinPrecio ? ` · ${sinPrecio} sin precio anotado` : ''}${ahorro > 0.005 ? ` · ahorro posible comprando en la tienda más barata: ${soles(ahorro)}` : ''}`;
+}
+function baseAmt(o) { const u = P().canonical(o.unidad); const f = { g: 1, kg: 1000, lb: 453.592, t: 1e6, ml: 1, l: 1000, und: 1, docena: 12, m: 1 }[u]; return (+o.cantidad || 0) * (f || 1); }
+
+// ---------- trámites ----------
+let tramiteActual = null;
+function pintarTramites() {
+  const d = P().D();
+  $('tramites').innerHTML = Object.keys(d.tramites).map((n) => tarjetaTramite(n)).join('');
+  const sel = Object.keys(d.tramites).filter((n) => d.tramites[n].en_lista && d.tramites[n].costo != null);
+  const total = sel.reduce((a, n) => a + d.tramites[n].costo, 0);
+  $('tramites-total').textContent = sel.length ? `Presupuesto de trámites marcados: ${soles(total)}` : '';
+}
+function editarTramite(n) {
+  tramiteActual = n; const t = P().D().tramites[n];
+  $('tr-titulo').textContent = n; $('tr-entidad').textContent = 'Entidad: ' + t.entidad;
+  $('tr-costo').value = t.costo ?? ''; $('tr-enlace').value = t.enlace || ''; $('tr-fecha').value = t.verificado_en || P().today(); $('tr-nota').value = t.nota || '';
+  abrir('sh-tramite');
+}
+function guardarTramite() {
+  const t = P().D().tramites[tramiteActual];
+  const enlace = $('tr-enlace').value.trim(), costo = $('tr-costo').value;
+  if (enlace && !/^https?:\/\//.test(enlace)) return Movil.toast('El enlace debe empezar por https://');
+  if (costo !== '' && !(+costo >= 0)) return Movil.toast('Costo no válido');
+  t.costo = costo === '' ? null : +costo; t.enlace = enlace; t.nota = $('tr-nota').value.trim();
+  t.verificado_en = enlace && costo !== '' ? $('tr-fecha').value : null;
+  P().save(); cerrar('sh-tramite'); pintarTramites();
+  Movil.toast(t.verificado_en ? 'Trámite verificado por ti' : 'Guardado: falta costo y enlace para marcarlo verificado');
+}
+
+// ---------- arranque ----------
+$('a-fecha').value = P().today();
+pintarLista(); pintarTramites();
+</script>
+</body>
+</html>
