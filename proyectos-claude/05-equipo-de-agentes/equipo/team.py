@@ -17,18 +17,31 @@ from anthropic import beta_tool
 
 from .job import Cancelado, Job
 
-MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-opus-5-5")
-MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-opus-5-5")
+# Modo económico (EQUIPO_ECONOMICO=true): Haiku para todos, sin razonamiento extra, respuestas cortas y 1 búsqueda web.
+ECONOMICO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
+_DEF_MODEL = "claude-haiku-5-5" if ECONOMICO else "claude-opus-5-5"
+MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", _DEF_MODEL)
+MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", _DEF_MODEL)
+MAX_OUT = 4000 if ECONOMICO else 16000
 MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
 client = anthropic.Anthropic()
 
-COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default", thinking={"type": "adaptive"})
+COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+if not ECONOMICO:
+    COMMON["thinking"] = {"type": "adaptive"}
+
+
+def _effort(level: str) -> dict:
+    """Esfuerzo de razonamiento; en modo económico no se envía (menos tokens y menos riesgo de parámetros no soportados)."""
+    return {} if ECONOMICO else {"output_config": {"effort": level}}
+
 if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
     COMMON["speed"] = "fast"
 
 WEB_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 4},   # menos búsquedas = mucho menos espera
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 2, "max_content_tokens": 12000},
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 1 if ECONOMICO else 4},   # menos búsquedas = mucho menos espera
+    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 1 if ECONOMICO else 2,
+     "max_content_tokens": 3000 if ECONOMICO else 12000},
 ]
 
 SUBAGENTS = {
@@ -144,7 +157,7 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
     try:
         tools = _file_tools(job, can_write=key != "revisa") + (WEB_TOOLS if spec["web"] else [])
         runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_SUB, max_tokens=16000, output_config={"effort": spec["effort"]},
+            **COMMON, model=MODEL_SUB, max_tokens=MAX_OUT, **_effort(spec["effort"]),
             system=spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}",
             tools=tools, messages=[{"role": "user", "content": tarea}], max_iterations=25,
         )
@@ -218,7 +231,7 @@ def run_job(job: Job) -> None:
     job.event("jefe", "inicio", job.data["encargo"])
     try:
         runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_JEFE, max_tokens=16000, output_config={"effort": "medium"},
+            **COMMON, model=MODEL_JEFE, max_tokens=MAX_OUT, **_effort("medium"),
             system=JEFE_SYSTEM, tools=[delegar, entregar, *_file_tools(job, can_write=False)],
             messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS * 3,
         )

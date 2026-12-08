@@ -17,7 +17,8 @@ load_dotenv(ROOT.parent / ".env")  # .env general de proyectos-claude (p. ej. AN
 JOBS_DIR = Path(os.getenv("TRABAJOS", str(ROOT / "trabajos")))
 AGENTS = ["jefe", "busca", "escribe", "disena", "revisa"]
 ALLOWED_EXT = {".md", ".txt", ".html", ".svg", ".css", ".json", ".csv"}
-MAX_TOKENS = int(os.getenv("EQUIPO_MAX_TOKENS", "0"))  # tope de tokens por trabajo (0 = sin tope)
+_ECO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
+MAX_TOKENS = int(os.getenv("EQUIPO_MAX_TOKENS", "100000" if _ECO else "0"))  # tope de tokens por trabajo (0 = sin tope)
 
 
 class Cancelado(Exception):
