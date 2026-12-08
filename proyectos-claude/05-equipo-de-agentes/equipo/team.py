@@ -12,30 +12,30 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal, TypedDict
 
-import anthropic
 from anthropic import beta_tool
 
+from . import engine
 from .job import Cancelado, Job
 
 # Modo económico (EQUIPO_ECONOMICO=true): Haiku para todos, sin razonamiento extra, respuestas cortas y 1 búsqueda web.
 ECONOMICO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
-_DEF_MODEL = "claude-haiku-5-5" if ECONOMICO else "claude-opus-5-5"
+_DEF_MODEL = os.getenv("EQUIPO_MODELO", "gpt-4o-mini") if engine.PROVIDER == "openai" else (
+    "claude-haiku-5-5" if ECONOMICO else "claude-opus-5-5")
 MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", _DEF_MODEL)
 MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", _DEF_MODEL)
 MAX_OUT = 4000 if ECONOMICO else 16000
 MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
-client = anthropic.Anthropic()
 
-COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-if not ECONOMICO:
+COMMON = {} if engine.PROVIDER == "openai" else dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+if not ECONOMICO and engine.PROVIDER == "anthropic":
     COMMON["thinking"] = {"type": "adaptive"}
 
 
 def _effort(level: str) -> dict:
     """Esfuerzo de razonamiento; en modo económico no se envía (menos tokens y menos riesgo de parámetros no soportados)."""
-    return {} if ECONOMICO else {"output_config": {"effort": level}}
+    return {} if ECONOMICO or engine.PROVIDER == "openai" else {"output_config": {"effort": level}}
 
-if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
+if engine.PROVIDER == "anthropic" and os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
     COMMON["speed"] = "fast"
 
 WEB_TOOLS = [
@@ -155,24 +155,16 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
     job.set_agent(key, "trabajando", tarea)
     job.event(key, "inicio", tarea)
     try:
-        tools = _file_tools(job, can_write=key != "revisa") + (WEB_TOOLS if spec["web"] else [])
-        runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_SUB, max_tokens=MAX_OUT, **_effort(spec["effort"]),
-            system=spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}",
-            tools=tools, messages=[{"role": "user", "content": tarea}], max_iterations=25,
-        )
-        last = None
-        for msg in runner:
-            last = msg
-            job.add_usage(msg.usage)
-            for b in msg.content:
-                d = _describe(b)
-                if d:
-                    job.event(key, "accion", d)
-            job.check_stop()
-        if last is None or last.stop_reason == "refusal":
-            raise RuntimeError("no pudo completar la tarea")
-        result = "\n".join(b.text for b in last.content if b.type == "text").strip() or "Hecho."
+        tools = _file_tools(job, can_write=key != "revisa")
+        system = spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}"
+        if spec["web"] and engine.PROVIDER != "anthropic":
+            system += ("\n\nIMPORTANTE: en este equipo NO tienes acceso a internet. Trabaja con lo que sabes, di claramente "
+                       "que no has podido consultar fuentes actuales y no inventes enlaces ni datos recientes.")
+        web = WEB_TOOLS if spec["web"] and engine.PROVIDER == "anthropic" else []
+        result = engine.get_loop()(
+            job, system=system, user=tarea, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=25,
+            extra={**COMMON, **_effort(spec["effort"])}, describe=_describe,
+            on_action=lambda d: job.event(key, "accion", d)) or "Hecho."
         job.event(key, "resultado", result)
         job.set_agent(key, "hecho")
         return result
@@ -230,19 +222,11 @@ def run_job(job: Job) -> None:
     job.set_agent("jefe", "trabajando", "Planificando el encargo")
     job.event("jefe", "inicio", job.data["encargo"])
     try:
-        runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_JEFE, max_tokens=MAX_OUT, **_effort("medium"),
-            system=JEFE_SYSTEM, tools=[delegar, entregar, *_file_tools(job, can_write=False)],
-            messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS * 3,
-        )
-        for msg in runner:
-            job.add_usage(msg.usage)
-            text = "\n".join(b.text for b in msg.content if b.type == "text").strip()
-            if text:
-                job.event("jefe", "mensaje", text)
-            if delivered:
-                break
-            job.check_stop()
+        engine.get_loop()(
+            job, system=JEFE_SYSTEM, user=job.data["encargo"], tools=[delegar, entregar, *_file_tools(job, can_write=False)],
+            web=[], model=MODEL_JEFE, max_tokens=MAX_OUT, max_iters=MAX_ROUNDS * 3,
+            extra={**COMMON, **_effort("medium")}, describe=lambda b: None,
+            on_text=lambda t: job.event("jefe", "mensaje", t), done=lambda: bool(delivered))
         job.set_agent("jefe", "hecho")
         if delivered:
             job.finish("hecho", delivered["resumen"], delivered["archivos"])

@@ -90,3 +90,64 @@ def test_api_crear_cancelar_y_archivos(mods, monkeypatch):
         r = c.get(f"/api/trabajos/{jid}/archivos/a.html")
         assert r.status_code == 200 and "sandbox" in r.headers["content-security-policy"]
         assert c.get(f"/api/trabajos/{jid}/archivos/../job.json").status_code == 404
+
+
+# ---- proveedor «compatible con OpenAI» (Gemini, Groq, OpenRouter, Ollama...) con un cliente falso ----
+class _Msg:
+    def __init__(self, content=None, calls=None):
+        self.content, self.tool_calls = content, calls or []
+
+
+def _call(i, name, args):
+    import json
+    from types import SimpleNamespace as N
+    return N(id=f"c{i}", function=N(name=name, arguments=json.dumps(args)))
+
+
+class FakeOpenAI:
+    """Guion: el jefe delega en «escribe»; «escribe» guarda un archivo; el jefe entrega."""
+    def __init__(self):
+        from types import SimpleNamespace as N
+        self.chat = N(completions=N(create=self.create))
+        self.n = 0
+
+    def create(self, model, messages, tools=None, max_tokens=None):
+        from types import SimpleNamespace as N
+        self.n += 1
+        boss = "El jefe" in messages[0]["content"]
+        tool_msgs = [m for m in messages if m["role"] == "tool"]
+        if boss and not tool_msgs:
+            m = _Msg("Voy a delegar", [_call(self.n, "delegar", {"tareas": [{"subagente": "escribe", "tarea": "escribe hola.md"}]})])
+        elif boss:
+            m = _Msg(None, [_call(self.n, "entregar", {"resumen": "Todo listo", "archivos": ["hola.md"]})])
+        elif not tool_msgs:
+            m = _Msg(None, [_call(self.n, "guardar_archivo", {"nombre": "hola.md", "contenido": "# Hola"})])
+        else:
+            m = _Msg("He creado hola.md")
+        return N(choices=[N(message=m)], usage=N(prompt_tokens=10, completion_tokens=5))
+
+
+def test_equipo_completo_con_proveedor_openai(mods, monkeypatch):
+    job, team, _ = mods
+    from equipo import engine
+    fake = FakeOpenAI()
+    monkeypatch.setattr(engine, "PROVIDER", "openai")
+    monkeypatch.setattr(engine, "_openai_client", lambda: fake)
+    j = job.Job("saluda")
+    team.run_job(j)
+    d = job.Job.load(j.id)
+    assert d["estado"] == "hecho" and d["resumen"] == "Todo listo" and d["entregables"] == ["hola.md"]
+    assert (j.files / "hola.md").read_text() == "# Hola"
+    assert d["uso"]["entrada"] > 0 and any(e["texto"] == "💾 hola.md" for e in d["eventos"])
+
+
+def test_eleccion_automatica_de_proveedor(monkeypatch):
+    for k in ("ANTHROPIC_API_KEY", "EQUIPO_PROVIDER", "EQUIPO_API_KEY", "EQUIPO_BASE_URL"):
+        monkeypatch.delenv(k, raising=False)
+    from equipo import engine
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    importlib.reload(engine)
+    assert engine.PROVIDER == "openai"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    importlib.reload(engine)
+    assert engine.PROVIDER == "anthropic"

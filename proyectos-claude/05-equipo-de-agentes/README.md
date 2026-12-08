@@ -35,6 +35,15 @@ Ideas de encargos:
 - «Landing para mi curso de 97 €: investiga la competencia, escribe los textos y diséñala.»
 - «Carrusel de Instagram de 6 diapositivas con consejos para usar Claude en el trabajo.»
 
+## Otros proveedores (no solo Anthropic)
+
+Con `EQUIPO_PROVIDER=openai` el equipo funciona con cualquier API compatible con OpenAI: OpenAI, Gemini, Groq,
+OpenRouter u **Ollama en tu ordenador (gratis)**. Mira el bloque al final de `.env.example`. Si no pones clave de
+Anthropic pero sí `EQUIPO_API_KEY`/`OPENAI_API_KEY`, lo elige solo.
+Limitaciones con otros proveedores: **Busca no tiene internet** (responde con lo que sabe y lo avisa), y los ajustes
+propios de Claude (razonamiento adaptativo, modo rápido) no se aplican. El resultado depende del modelo: necesita
+que soporte llamadas a herramientas (*tool calling*).
+
 ## Control del trabajo
 
 - **Cancelar**: el botón «Cancelar trabajo» de la web detiene al equipo; los archivos ya creados se conservan.
