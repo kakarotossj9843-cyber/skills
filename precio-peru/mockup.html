@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PRECIO PERÚ AI — diseño (maqueta)</title>
+<style>
+  :root { --bg:#0b120e; --card:#13201a; --line:#1f3429; --text:#eafff3; --muted:#8fb3a0; --accent:#3ddc84; --warn:#ffcc66; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,Roboto,sans-serif; }
+  .wrap { max-width:430px; margin:0 auto; padding:16px 14px 90px; }
+  .aviso { background:#2a2410; border:1px dashed var(--warn); color:var(--warn); border-radius:12px; padding:10px 12px; font-size:12.5px; margin-bottom:12px; }
+  header { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .logo { width:40px; height:40px; border-radius:12px; background:var(--accent); color:#0b120e; font:900 18px/40px system-ui; text-align:center; }
+  h1 { font-size:19px; margin:0; } small { color:var(--muted); }
+  .search { background:var(--card); border:1px solid var(--accent); border-radius:16px; padding:12px; }
+  .search .txt { font-size:16px; padding:6px 2px; } .search .go { margin-top:8px; display:flex; justify-content:flex-end; }
+  .btn { background:var(--accent); color:#0b120e; font-weight:800; border:0; border-radius:12px; padding:10px 16px; font-size:14px; }
+  .btn.ghost { background:none; color:var(--accent); border:1px solid var(--accent); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 2px; }
+  .chip { font-size:12px; padding:5px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  h2 { font-size:15px; margin:18px 0 8px; color:var(--muted); font-weight:700; letter-spacing:.02em; }
+  .steps { background:var(--card); border-radius:16px; padding:10px 12px; font-size:13.5px; line-height:1.9; }
+  .steps .ok { color:var(--accent); } .steps .run { color:var(--warn); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 13px; margin-bottom:10px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .store { font-weight:800; font-size:15px; } .prod { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .price { font-size:22px; font-weight:900; } .unit { font-size:12px; color:var(--muted); font-weight:600; }
+  .kg { font-size:13px; color:var(--text); margin-top:4px; } .kg b { color:var(--accent); }
+  .tag { font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .tag.ok { border-color:var(--accent); color:var(--accent); } .tag.warn { border-color:var(--warn); color:var(--warn); }
+  .best { color:var(--accent); font-size:11px; font-weight:800; }
+  .meta { font-size:11.5px; color:var(--muted); margin-top:8px; line-height:1.6; }
+  a { color:var(--accent); }
+  .nav { position:fixed; bottom:0; left:0; right:0; max-width:430px; margin:0 auto; background:#0f1913; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(4,1fr); padding:8px 0 14px; font-size:11px; color:var(--muted); text-align:center; }
+  .nav b { display:block; font-size:18px; margin-bottom:2px; } .nav .on { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="aviso"><b>MAQUETA DE DISEÑO.</b> Los precios y tiendas de esta pantalla son <b>de ejemplo</b> para ver el diseño. No son precios reales.</div>
+
+  <header>
+    <div class="logo">S/</div>
+    <div><h1>PRECIO PERÚ AI</h1><small>Investiga Internet en tiempo real</small></div>
+  </header>
+
+  <div class="search">
+    <div class="txt">Busca 1 kilo de papa amarilla en Perú</div>
+    <div class="go"><button class="btn">Investigar ahora</button></div>
+  </div>
+  <div class="chips"><span class="chip">🥔 papa amarilla</span><span class="chip">🍎 manzana</span><span class="chip">📄 certificado de nacimiento</span><span class="chip">🧴 detergente</span></div>
+
+  <h2>INVESTIGANDO EN INTERNET…</h2>
+  <div class="steps">
+    <div class="ok">✓ Entendí: 1 kg · papa amarilla · Perú</div>
+    <div class="ok">✓ Busqué en 14 páginas (supermercados, tiendas y mercados)</div>
+    <div class="ok">✓ Abrí 9 páginas y leí el precio de cada una</div>
+    <div class="run">… Comparando presentaciones y unidades</div>
+    <div>○ Verificando enlaces y fechas</div>
+  </div>
+
+  <h2>RESULTADOS · más barato primero · ejemplo</h2>
+
+  <div class="card">
+    <div class="row"><div><div class="store">Tienda A (ejemplo)</div><div class="prod">Papa amarilla · bolsa 1 kg</div></div><span class="best">✓ MÁS BARATO</span></div>
+    <div class="row" style="margin-top:8px"><div class="price">S/ 4.50 <span class="unit">por 1 kg</span></div><span class="tag ok">verificado ahora</span></div>
+    <div class="kg">Equivale a <b>S/ 4.50 por kg</b></div>
+    <div class="meta">Disponible: sí · Cobertura: Lima Metropolitana<br>Consultado: hoy 10:42 · Publicado: 7 dic.<br><a href="#">Abrir el producto en la tienda ↗</a></div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost">+ Agregar a mi lista</button></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><div><div class="store">Tienda B (ejemplo)</div><div class="prod">Papa amarilla · 2 kg</div></div></div>
+    <div class="row" style="margin-top:8px"><div class="price">S/ 9.80 <span class="unit">por 2 kg</span></div><span class="tag warn">precio promocional</span></div>
+    <div class="kg">Equivale a <b>S/ 4.90 por kg</b> · el precio normal sería S/ 5.40</div>
+    <div class="meta">Disponible: no informa · Cobertura: online, Lima<br>Consultado: hoy 10:43 · Enlace visto, precio leído en la página<br><a href="#">Abrir el producto en la tienda ↗</a></div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost">+ Agregar a mi lista</button></div>
+  </div>
+
+  <div class="card" style="opacity:.75">
+    <div class="row"><div><div class="store">Mercado mayorista (ejemplo)</div><div class="prod">Papa amarilla · precio por saco</div></div></div>
+    <div class="row" style="margin-top:8px"><span class="tag warn">fuente consultada, precio no confirmado</span></div>
+    <div class="meta">No pude leer un precio por kilo en la página. No lo muestro como precio.<br><a href="#">Ver la fuente ↗</a></div>
+  </div>
+
+  <h2>TRÁMITE · ejemplo de diseño</h2>
+  <div class="card">
+    <div class="store">Certificado de nacimiento (copia certificada)</div>
+    <div class="prod">Entidad: RENIEC · página oficial</div>
+    <div class="row" style="margin-top:8px"><div class="price" style="font-size:18px">S/ · · ·</div><span class="tag warn">costo no confirmado</span></div>
+    <div class="meta">Requisitos y costo se leen de la página oficial de la entidad.<br>Consultado: hoy 10:44<br><a href="#">Página oficial ↗</a></div>
+  </div>
+
+  <h2>MI LISTA · ejemplo</h2>
+  <div class="card">
+    <div class="row"><div><div class="store">Papa amarilla · 2 kg</div><div class="prod">Tienda A · S/ 4.50/kg (ejemplo)</div></div><div class="price" style="font-size:16px">S/ 9.00</div></div>
+  </div>
+  <div class="card">
+    <div class="row"><div class="store">Total estimado (ejemplo)</div><div class="price" style="font-size:18px">S/ 9.00</div></div>
+    <div class="meta">Precios de hace 0 min · pulsa «Actualizar» para investigar de nuevo.</div>
+    <div class="row" style="margin-top:8px"><button class="btn">Actualizar precios</button></div>
+  </div>
+</div>
+
+<div class="nav">
+  <div class="on"><b>🔎</b>Investigar</div>
+  <div><b>🛒</b>Mi lista</div>
+  <div><b>📄</b>Trámites</div>
+  <div><b>🕘</b>Historial</div>
+</div>
+</body>
+</html>

@@ -32,6 +32,7 @@ APPS = {
     "panel":     ("com.proyectosclaude.panel",     "Panel de tu vida",  "#17130b", "#0f0c07", "Panel-de-tu-vida"),
     "contenido": ("com.proyectosclaude.contenido", "Agente de contenido", "#1d1238", "#0d0a1f", "Agente-de-contenido"),
     "equipo":    ("com.proyectosclaude.equipo",    "Equipo de agentes", "#1d120b", "#100905", "Equipo-de-agentes"),
+    "precio-ai": ("com.proyectosclaude.precioai", "Precio Perú AI", "#0f1a14", "#0b120e", "Precio-Peru-AI"),
     "precio-peru": ("com.proyectosclaude.precioperu", "Precio Perú", "#0f1a14", "#0b120e", "Precio-Peru"),
 }
 

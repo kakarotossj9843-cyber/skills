@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Precio Perú AI</title>
+<style>
+  :root { --bg:#0b120e; --card:#13201a; --line:#1f3429; --text:#eafff3; --muted:#8fb3a0; --accent:#3ddc84; --warn:#ffcc66; --bad:#ff7a6b;
+    --cl-bg:#13201a; --cl-accent:#3ddc84; --cl-text:#eafff3; --cl-muted:#8fb3a0; }
+  * { box-sizing:border-box; } html { background:var(--bg); }
+  body { margin:0; min-height:100vh; color:var(--text); background:var(--bg); font-family:system-ui,-apple-system,Roboto,sans-serif; padding-bottom:84px; }
+  header { padding:18px 16px 8px; display:flex; align-items:center; gap:12px; }
+  .logo { width:40px; height:40px; border-radius:12px; background:var(--accent); color:#0b120e; font:900 18px/40px system-ui; text-align:center; }
+  h1 { margin:0; font-size:20px; } header small { color:var(--muted); display:block; font-size:12px; }
+  main { padding:8px 16px; }
+  .aviso { background:rgba(255,204,102,.08); border:1px solid rgba(255,204,102,.35); color:var(--warn); border-radius:14px; padding:10px 12px; font-size:12.5px; margin:8px 0 12px; }
+  input, select { width:100%; font:inherit; font-size:16px; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:#0f1913; color:var(--text); }
+  button { font:inherit; font-weight:700; padding:12px 16px; border-radius:12px; border:0; background:var(--accent); color:#0b120e; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  button.sm { padding:7px 10px; font-size:13px; } button:disabled { opacity:.5; }
+  .search { display:flex; gap:8px; } .search input { flex:1; min-width:0; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+  .chip { font-size:12px; padding:6px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); background:none; font-weight:600; }
+  .progreso { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 14px; font-size:14px; line-height:1.8; margin:10px 0; }
+  .progreso .ok { color:var(--accent); } .progreso .run { color:var(--warn); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin:10px 0; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .store { font-weight:800; font-size:15px; } .prod { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .price { font-size:22px; font-weight:900; } .unit { font-size:12px; color:var(--muted); font-weight:600; }
+  .kg { font-size:13px; margin-top:4px; } .kg b { color:var(--accent); }
+  .tag { font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .tag.ok { border-color:var(--accent); color:var(--accent); } .tag.warn { border-color:var(--warn); color:var(--warn); }
+  .best { color:var(--accent); font-size:11px; font-weight:800; }
+  .meta { font-size:11.5px; color:var(--muted); margin-top:8px; line-height:1.6; }
+  a { color:var(--accent); word-break:break-all; }
+  h2 { font-size:14px; margin:18px 0 6px; color:var(--muted); letter-spacing:.03em; text-transform:uppercase; }
+  .empty { color:var(--muted); text-align:center; padding:24px 8px; font-size:14px; }
+  details { color:var(--muted); font-size:12.5px; margin-top:10px; } details summary { cursor:pointer; }
+  nav { position:fixed; bottom:0; left:0; right:0; background:#0f1913; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(3,1fr); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { background:none; color:var(--muted); border-radius:0; padding:12px 4px 14px; font-size:12px; font-weight:600; }
+  nav button.on { color:var(--accent); } nav b { display:block; font-size:20px; margin-bottom:2px; }
+  #mv-toast { bottom:92px !important; }
+  .sum { font-size:20px; font-weight:800; margin:6px 0 2px; }
+  .check { width:24px; height:24px; border-radius:50%; border:2px solid var(--accent); background:transparent; padding:0; flex:none; }
+  .check.on { background:var(--accent); } .done .t { text-decoration:line-through; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">S/</div>
+  <div><h1>Precio Perú AI</h1><small>Investiga Internet en cada consulta</small></div>
+</header>
+
+<main>
+  <div class="aviso">Cada consulta busca en Internet con tu clave de Claude y <b>cuesta tokens</b>. Sólo se muestran precios cuyo enlace apareció en esa investigación.</div>
+
+  <section id="tab-buscar">
+    <div class="search">
+      <input id="q" placeholder="Busca 1 kilo de papa amarilla en Perú" autocomplete="off" enterkeyhint="search">
+      <button id="go">Investigar</button>
+    </div>
+    <div class="chips">
+      <button class="chip" data-q="1 kilo de papa amarilla en Perú">🥔 papa amarilla</button>
+      <button class="chip" data-q="1 kilo de manzana en supermercados de Perú">🍎 manzana</button>
+      <button class="chip" data-q="1 litro de aceite vegetal en Perú">🫒 aceite</button>
+      <button class="chip" data-q="cuánto cuesta el certificado de nacimiento en Perú (RENIEC)">📄 certificado de nacimiento</button>
+    </div>
+    <div id="progreso"></div>
+    <div id="resultados"></div>
+  </section>
+
+  <section id="tab-lista" hidden>
+    <h2>Mi lista</h2>
+    <div class="sum" id="lista-total"></div>
+    <div id="lista"></div>
+  </section>
+
+  <section id="tab-historial" hidden>
+    <h2>Consultas anteriores</h2>
+    <div id="historial"></div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-t="tab-buscar"><b>🔎</b>Investigar</button>
+  <button data-t="tab-lista"><b>🛒</b>Mi lista</button>
+  <button data-t="tab-historial"><b>🕘</b>Historial</button>
+</nav>
+
+<script src="comun/movil.js"></script>
+<script src="comun/claude.js"></script>
+<script src="datos.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const soles = (n) => 'S/ ' + Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tipoTxt = { normal: 'precio normal', promocion: 'promoción', online: 'precio online', tienda: 'precio en tienda', no_confirmado: 'precio no confirmado' };
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  ['tab-buscar', 'tab-lista', 'tab-historial'].forEach((t) => $(t).hidden = t !== b.dataset.t);
+  if (b.dataset.t === 'tab-lista') pintarLista(); if (b.dataset.t === 'tab-historial') pintarHistorial();
+});
+document.querySelectorAll('.chip').forEach((c) => c.onclick = () => { $('q').value = c.dataset.q; investigar(); });
+$('go').onclick = investigar;
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') investigar(); });
+
+let trabajando = false;
+async function investigar() {
+  const consulta = $('q').value.trim();
+  if (!consulta) return Movil.toast('Escribe qué quieres buscar');
+  if (trabajando) return;
+  trabajando = true; $('go').disabled = true; $('resultados').innerHTML = '';
+  const pasos = [];
+  const pintar = (extra) => { $('progreso').innerHTML = `<div class="progreso">${pasos.map((p) => `<div class="ok">${p}</div>`).join('')}${extra ? `<div class="run">… ${esc(extra)}</div>` : ''}</div>`; };
+  pintar('Entendiendo tu consulta');
+  try {
+    const inv = await PrecioAI.investigar(consulta, (s) => {
+      if (s.tipo === 'buscar') pintar(`Buscando en Internet (${s.n}): ${s.texto}`);
+      if (s.tipo === 'leer') pintar(`Leyendo página ${s.n}`);
+    });
+    pasos.push(`✓ Busqué y leí ${inv.fuentes_consultadas.length} páginas`);
+    $('progreso').innerHTML = `<div class="progreso">${pasos.map((p) => `<div class="ok">${p}</div>`).join('')}</div>`;
+    pintarResultados(inv);
+  } catch (e) {
+    $('progreso').innerHTML = '';
+    $('resultados').innerHTML = `<div class="card"><div class="store" style="color:var(--bad)">No pude investigar</div><div class="meta">${esc(e.message)}</div></div>`;
+  } finally { trabajando = false; $('go').disabled = false; }
+}
+function pintarResultados(inv) {
+  const out = [];
+  if (!inv.ofertas.length) out.push(`<div class="empty">No encontré precios verificables para «${esc(inv.consulta)}».${inv.no_encontrado ? '<br>' + esc(inv.no_encontrado) : ''}</div>`);
+  const comparables = inv.ofertas.filter((o) => o.por_unidad != null);
+  inv.ofertas.forEach((o, i) => {
+    const mejor = i === 0 && o.por_unidad != null;
+    const porU = o.por_unidad != null ? `<div class="kg">Equivale a <b>${soles(o.por_unidad)} por ${o.base}</b></div>` : `<div class="kg" style="color:var(--muted)">No comparable: la presentación no tiene cantidad clara</div>`;
+    out.push(`<div class="card">
+      <div class="row"><div><div class="store">${esc(o.establecimiento)}</div><div class="prod">${esc(o.producto)}</div></div>${mejor ? '<span class="best">✓ MÁS BARATO</span>' : ''}</div>
+      <div class="row" style="margin-top:8px"><div class="price">${soles(o.precio)} <span class="unit">por ${o.cantidad} ${esc(o.unidad)}</span></div><span class="tag ${o.tipo === 'normal' || o.tipo === 'tienda' ? 'ok' : 'warn'}">${tipoTxt[o.tipo] || o.tipo}</span></div>
+      ${porU}
+      <div class="meta">Disponible: ${o.disponibilidad === 'disponible' ? 'sí' : o.disponibilidad === 'agotado' ? 'agotado' : 'no informa'} · Cobertura: ${esc(o.cobertura)}<br>Consultado: ${esc(o.consultado_en)}<br>${o.nota ? esc(o.nota) + '<br>' : ''}<a href="${esc(o.enlace)}">Abrir la página ↗</a></div>
+      <div class="row" style="margin-top:10px"><button class="sm ghost" data-i="${i}">+ Agregar a mi lista</button></div>
+    </div>`);
+  });
+  if (inv.sin_precio.length) out.push(`<div class="card" style="opacity:.8"><div class="store" style="font-size:13px">Páginas consultadas sin precio confirmado</div><div class="meta">${inv.sin_precio.map((s) => esc(s)).join('<br>')}</div></div>`);
+  if (inv.descartadas.length) out.push(`<details><summary>${inv.descartadas.length} resultado(s) descartados por no ser verificables</summary><div class="meta">${inv.descartadas.map((d) => '· ' + esc(d.motivo)).join('<br>')}</div></details>`);
+  $('resultados').innerHTML = out.join('');
+  $('resultados').querySelectorAll('button[data-i]').forEach((b) => b.onclick = () => {
+    const o = inv.ofertas[+b.dataset.i];
+    const p = PrecioAI.perBase; const q = qtyDeConsulta(inv.consulta, o);
+    PrecioAI.addLista({ nombre: o.producto || inv.consulta, cantidad: q.cantidad, unidad: q.unidad, oferta: o });
+    Movil.toast('Añadido a Mi lista');
+  });
+}
+function qtyDeConsulta(consulta, o) {
+  const m = consulta.match(/(\d+(?:[.,]\d+)?)\s*(kilos?|kg|litros?|l|gramos?|g|unidades?|docenas?|docena)/i);
+  if (m) { const u = m[2].toLowerCase().replace(/s$/, ''); return { cantidad: parseFloat(m[1].replace(',', '.')), unidad: { kilo: 'kg', litro: 'l', gramo: 'g', unidad: 'und', docena: 'docena' }[u] || u }; }
+  return { cantidad: o.cantidad, unidad: o.unidad };
+}
+function pintarLista() {
+  const items = PrecioAI.lista();
+  if (!items.length) { $('lista').innerHTML = '<div class="empty">Tu lista está vacía. Investiga un producto y pulsa «+ Agregar a mi lista».</div>'; $('lista-total').textContent = ''; return; }
+  let total = 0;
+  $('lista').innerHTML = items.map((it) => {
+    const c = PrecioAI.costoItem(it); if (c != null && !it.comprado) total += c;
+    return `<div class="card ${it.comprado ? 'done' : ''}"><div class="row">
+      <button class="check ${it.comprado ? 'on' : ''}" data-tg="${it.id}" aria-label="Comprado"></button>
+      <div style="flex:1;min-width:0"><div class="store">${esc(it.nombre)} · ${it.cantidad} ${esc(it.unidad)}</div>
+        <div class="prod">${c != null ? `${soles(c)} en ${esc(it.oferta.establecimiento)} · ${esc(it.oferta.consultado_en)}` : 'sin precio comparable'}</div>
+        ${it.oferta.enlace ? `<div class="meta"><a href="${esc(it.oferta.enlace)}">Abrir la página ↗</a></div>` : ''}</div>
+      <button class="sm ghost" data-rm="${it.id}" aria-label="Quitar">×</button></div></div>`;
+  }).join('');
+  $('lista-total').textContent = `Total estimado: ${soles(total)}`;
+  $('lista').querySelectorAll('[data-tg]').forEach((b) => b.onclick = () => { PrecioAI.toggleLista(+b.dataset.tg); pintarLista(); });
+  $('lista').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { PrecioAI.removeLista(+b.dataset.rm); pintarLista(); });
+}
+function pintarHistorial() {
+  const h = PrecioAI.historial();
+  $('historial').innerHTML = h.length ? h.map((x) => `<div class="card"><div class="store" style="font-size:14px">${esc(x.consulta)}</div><div class="meta">${x.ofertas.length} precio(s) verificado(s) · ${esc(x.consultado_en)}</div></div>`).join('') : '<div class="empty">Aún no has hecho consultas.</div>';
+}
+</script>
+</body>
+</html>
