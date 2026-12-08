@@ -15,7 +15,7 @@ from typing import Literal, TypedDict
 import anthropic
 from anthropic import beta_tool
 
-from .job import Job
+from .job import Cancelado, Job
 
 MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-opus-5-5")
 MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-opus-5-5")
@@ -156,12 +156,17 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
                 d = _describe(b)
                 if d:
                     job.event(key, "accion", d)
+            job.check_stop()
         if last is None or last.stop_reason == "refusal":
             raise RuntimeError("no pudo completar la tarea")
         result = "\n".join(b.text for b in last.content if b.type == "text").strip() or "Hecho."
         job.event(key, "resultado", result)
         job.set_agent(key, "hecho")
         return result
+    except Cancelado as e:
+        job.event(key, "error", str(e))
+        job.set_agent(key, "libre")
+        return f"CANCELADO: {e}"
     except Exception as e:  # noqa: BLE001
         job.event(key, "error", str(e))
         job.set_agent(key, "error")
@@ -181,12 +186,20 @@ def run_job(job: Job) -> None:
             tareas: Lista de {subagente, tarea}. La tarea debe ser autosuficiente: objetivo, contexto, formato y
                 nombres exactos de archivos a leer/crear.
         """
-        tareas = [t for t in tareas if t["subagente"] in SUBAGENTS][:6]
+        job.check_stop()
+        validas = [t for t in tareas if t.get("subagente") in SUBAGENTS]
+        avisos = [f"AVISO: subagente desconocido «{t.get('subagente')}» (usa busca, escribe, disena o revisa); tarea ignorada."
+                  for t in tareas if t.get("subagente") not in SUBAGENTS]
+        if len(validas) > 6:
+            avisos.append(f"AVISO: máximo 6 tareas por llamada; se ignoran {len(validas) - 6}. Pídelas en otra llamada.")
+        tareas = validas[:6]
+        if not tareas:
+            return "\n".join(avisos) or "No se indicó ninguna tarea."
         for t in tareas:
             job.event("jefe", "delega", f"→ {SUBAGENTS[t['subagente']]['nombre']}: {t['tarea']}")
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda t: run_subagent(job, t["subagente"], t["tarea"]), tareas))
-        return "\n\n".join(f"## {SUBAGENTS[t['subagente']]['nombre']}\n{r}" for t, r in zip(tareas, results))
+        return "\n\n".join(avisos + [f"## {SUBAGENTS[t['subagente']]['nombre']}\n{r}" for t, r in zip(tareas, results)])
 
     @beta_tool
     def entregar(resumen: str, archivos: list[str]) -> str:
@@ -216,11 +229,16 @@ def run_job(job: Job) -> None:
                 job.event("jefe", "mensaje", text)
             if delivered:
                 break
+            job.check_stop()
         job.set_agent("jefe", "hecho")
         if delivered:
             job.finish("hecho", delivered["resumen"], delivered["archivos"])
         else:
             job.finish("hecho", "El equipo terminó sin una entrega formal. Revisa los archivos generados.")
+    except Cancelado as e:
+        job.event("jefe", "error", str(e))
+        job.set_agent("jefe", "libre")
+        job.finish("cancelado", f"Trabajo detenido: {e}. Los archivos que ya se habían creado siguen disponibles.")
     except Exception as e:  # noqa: BLE001
         job.event("jefe", "error", str(e))
         job.set_agent("jefe", "error")

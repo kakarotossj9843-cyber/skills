@@ -16,7 +16,7 @@ from .job import JOBS_DIR, Job
 TOKEN = os.getenv("EQUIPO_WEB_TOKEN", "").strip()
 MAX_ACTIVE = int(os.getenv("EQUIPO_MAX_TRABAJOS", "2"))
 app = FastAPI(title="Equipo de agentes")
-_active: set[str] = set()
+_active: dict[str, Job] = {}
 _lock = threading.Lock()
 
 MIME = {".html": "text/html", ".svg": "image/svg+xml", ".md": "text/markdown", ".txt": "text/plain",
@@ -39,6 +39,11 @@ async def auth(request: Request, call_next):
     return await call_next(request)
 
 
+@app.on_event("startup")
+def _recover() -> None:
+    Job.recover_orphans()
+
+
 @app.get("/")
 def index():
     return FileResponse(Path(__file__).parent / "web" / "index.html")
@@ -53,7 +58,7 @@ def _run(job: Job) -> None:
         team.run_job(job)
     finally:
         with _lock:
-            _active.discard(job.id)
+            _active.pop(job.id, None)
 
 
 @app.post("/api/trabajos")
@@ -62,9 +67,18 @@ def create(e: Encargo):
         if len(_active) >= MAX_ACTIVE:
             raise HTTPException(429, f"Ya hay {len(_active)} trabajos en marcha; espera a que terminen")
         job = Job(e.encargo.strip())
-        _active.add(job.id)
+        _active[job.id] = job
     threading.Thread(target=_run, args=(job,), daemon=True).start()
     return {"id": job.id}
+
+
+@app.post("/api/trabajos/{job_id}/cancelar")
+def cancel(job_id: str):
+    job = _active.get(job_id)
+    if not job:
+        raise HTTPException(404, "Ese trabajo no está en marcha")
+    job.cancel()
+    return {"ok": True}
 
 
 @app.get("/api/trabajos")
