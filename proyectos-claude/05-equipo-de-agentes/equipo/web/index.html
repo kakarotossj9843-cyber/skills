@@ -210,7 +210,7 @@ async function poll() {
   clearTimeout(timer); if (!jobId) return;
   try {
     const d = await api(`api/trabajos/${jobId}?desde=${since}`);
-    if (lastState === 'trabajando' && d.estado !== 'trabajando') { current = null; lastFiles = ''; }
+    if (lastState === 'trabajando' && d.estado !== 'trabajando') { current = null; lastFiles = ''; refreshJobs(); }
     lastState = d.estado;
     addEvents(d.eventos); since = d.total_eventos; renderAgents(d.agentes); renderFiles(d);
     $('usage').textContent = d.uso.salida ? `${Math.round((d.uso.entrada + d.uso.salida) / 1000)}K tokens` : '';
@@ -221,9 +221,15 @@ async function poll() {
 }
 function open(id) { jobId = id; since = 0; current = null; lastFiles = ''; lastState = null; poll(); }
 
+async function refreshJobs() {  // actualiza los iconos de estado sin reabrir el trabajo
+  const keep = $('jobs').value, jobs = await api('api/trabajos').catch(() => null);
+  if (!jobs || !jobs.length) return;
+  $('jobs').innerHTML = jobs.map(jobOption).join(''); $('jobs').value = keep;
+}
+const jobOption = j => `<option value="${j.id}">${j.estado === 'trabajando' ? '⏳' : j.estado === 'hecho' ? '✓' : j.estado === 'cancelado' ? '⏹' : '✗'} ${esc(j.encargo.slice(0, 40))}</option>`;
 async function loadJobs(select) {
   const jobs = await api('api/trabajos').catch(() => []);
-  $('jobs').innerHTML = jobs.length ? jobs.map(j => `<option value="${j.id}">${j.estado === 'trabajando' ? '⏳' : j.estado === 'hecho' ? '✓' : j.estado === 'cancelado' ? '⏹' : '✗'} ${esc(j.encargo.slice(0, 40))}</option>`).join('') : '<option>Sin trabajos</option>';
+  $('jobs').innerHTML = jobs.length ? jobs.map(jobOption).join('') : '<option>Sin trabajos</option>';
   if (select && jobs[0]) { $('jobs').value = select === true ? jobs[0].id : select; open($('jobs').value); }
 }
 $('jobs').onchange = e => open(e.target.value);
