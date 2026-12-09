@@ -35,6 +35,19 @@ Ideas de encargos:
 - «Landing para mi curso de 97 €: investiga la competencia, escribe los textos y diséñala.»
 - «Carrusel de Instagram de 6 diapositivas con consejos para usar Claude en el trabajo.»
 
+## En el móvil con Termux (Android)
+
+```bash
+pkg install -y git
+git clone -b ccr-b9ba8f24-ng3y1b https://github.com/kakarotossj9843-cyber/skills
+cd skills/proyectos-claude/05-equipo-de-agentes
+bash termux.sh
+```
+
+El script instala todo, te pide la clave una sola vez (queda en `.env`, solo en tu móvil) y arranca el servidor.
+Luego abre `http://localhost:8004` en el navegador del móvil. La primera instalación compila librerías y puede
+tardar bastante (con buena batería y wifi). No está probado en todos los modelos de móvil.
+
 ## Otros proveedores (no solo Anthropic)
 
 Con `EQUIPO_PROVIDER=openai` el equipo funciona con cualquier API compatible con OpenAI: OpenAI, Gemini, Groq,
