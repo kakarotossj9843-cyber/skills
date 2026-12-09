@@ -101,16 +101,44 @@ Cómo trabajas:
     return null;
   }
 
+  /** Si el agente dejó su trabajo en el chat, lo guarda como archivo (HTML si hay código HTML, si no Markdown). */
+  function rescatar(j, key, texto) {
+    texto = String(texto || '').trim();
+    if (texto.length < 80) return null;
+    const m = texto.match(/```(?:html|svg)?\s*\n([\s\S]*?<\/(?:html|svg|div|body|style)>[\s\S]*?)```/i) || texto.match(/(<!doctype html[\s\S]*<\/html>|<svg[\s\S]*<\/svg>)/i);
+    const html = m ? (m[1] || m[0]).trim() : null;
+    let nombre = (html ? 'resultado-' : 'texto-') + key + (html ? (/^<svg/i.test(html) ? '.svg' : '.html') : '.md'), n = 2;
+    while (nombre in j.archivos) nombre = nombre.replace(/(-\d+)?(\.\w+)$/, '-' + n++ + '$2');
+    j.archivos[nombre] = html || texto; save();
+    return nombre;
+  }
+
   async function runSub(j, key, tarea, cfg) {
     const spec = SUB[key];
     setAgent(j, key, 'trabajando', tarea); ev(j, key, 'inicio', tarea);
     try {
       const ft = fileTools(j, key !== 'revisa', cfg);
-      const r = await Claude.run({ system: spec.system + '\n\nEncargo original del usuario (contexto): ' + j.encargo + (cfg.eco ? ECO_SUB : ''), effort: cfg.effort || 'medium', maxTurns: cfg.subTurns, max_tokens: cfg.maxOut,
-        check: () => check(j, cfg),
-        tools: ft.tools.concat(spec.web ? cfg.web : []), handlers: ft.handlers, messages: [{ role: 'user', content: tarea }],
-        onStep: (m) => { usage(j, m); for (const b of m.content || []) { const d = describe(b); if (d) ev(j, key, 'accion', d); } } });
-      const out = r.text || 'Hecho.';
+      let saved = 0;
+      if (ft.handlers.guardar_archivo) { const orig = ft.handlers.guardar_archivo; ft.handlers.guardar_archivo = (i) => { const r = orig(i); saved++; return r; }; }
+      const sys = spec.system + '\n\nEncargo original del usuario (contexto): ' + j.encargo + (cfg.eco ? ECO_SUB : '');
+      const base = { effort: cfg.effort || 'medium', max_tokens: cfg.maxOut, check: () => check(j, cfg), tools: ft.tools.concat(spec.web ? cfg.web : []), handlers: ft.handlers,
+        onStep: (m) => { usage(j, m); for (const b of m.content || []) { const d = describe(b); if (d) ev(j, key, 'accion', d); } } };
+      let r = await Claude.run(Object.assign({}, base, { system: sys, maxTurns: cfg.subTurns, messages: [{ role: 'user', content: tarea }] }));
+      let texto = r.text;
+      if (key !== 'revisa' && !saved) {
+        // Muchos modelos escriben el trabajo en el chat en vez de guardarlo: se les insiste una vez y, si no, se guarda su texto.
+        ev(j, key, 'accion', '↻ No guardó ningún archivo: se le pide que lo guarde');
+        r = await Claude.run(Object.assign({}, base, { system: sys, maxTurns: 4, messages: r.messages.concat([{ role: 'user',
+          content: 'NO has guardado ningún archivo, así que tu trabajo se pierde. Guárdalo AHORA llamando a la herramienta guardar_archivo (contenido completo y compacto, no lo escribas en el chat).' }]) }));
+        texto = r.text || texto;
+      }
+      if (key !== 'revisa' && !saved) {
+        const rescatado = rescatar(j, key, texto);
+        if (!rescatado) throw new Error('No produjo ningún archivo. Prueba con otro modelo (✳ IA) o con un encargo más corto.');
+        ev(j, key, 'accion', '💾 ' + rescatado + ' (guardado automáticamente a partir de su respuesta)');
+        texto = 'Trabajo guardado en ' + rescatado + '. ' + (texto || '').slice(0, 200);
+      }
+      const out = texto || 'Hecho.';
       ev(j, key, 'resultado', out); setAgent(j, key, 'hecho');
       return out.length > cfg.maxResult ? out.slice(0, cfg.maxResult) + ' [...recortado; lee los archivos para ver el detalle]' : out;
     } catch (e) {

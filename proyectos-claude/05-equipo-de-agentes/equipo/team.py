@@ -124,7 +124,7 @@ class Tarea(TypedDict):
     tarea: str
 
 
-def _file_tools(job: Job, can_write: bool):
+def _file_tools(job: Job, can_write: bool, saved: list | None = None):
     @beta_tool
     def listar_archivos() -> str:
         """Lista los archivos del trabajo."""
@@ -152,7 +152,10 @@ def _file_tools(job: Job, can_write: bool):
             contenido: Contenido completo del archivo.
         """
         try:
-            return "Guardado: " + job.write_file(nombre, contenido)
+            r = "Guardado: " + job.write_file(nombre, contenido)
+            if saved is not None:
+                saved.append(nombre)
+            return r
         except ValueError as e:
             return f"Error: {e}"
 
@@ -172,12 +175,29 @@ def _describe(block) -> str | None:
     return None
 
 
+def _rescatar(job: Job, key: str, texto: str) -> str | None:
+    """Si el agente dejó su trabajo en el chat, lo guarda como archivo (HTML/SVG si hay código, si no Markdown)."""
+    import re
+    texto = (texto or "").strip()
+    if len(texto) < 80:
+        return None
+    m = (re.search(r"```(?:html|svg)?\s*\n([\s\S]*?</(?:html|svg|div|body|style)>[\s\S]*?)```", texto, re.I)
+         or re.search(r"(<!doctype html[\s\S]*</html>|<svg[\s\S]*</svg>)", texto, re.I))
+    html = (m.group(1) if m and m.lastindex else m.group(0)).strip() if m else None
+    ext = (".svg" if html.lower().startswith("<svg") else ".html") if html else ".md"
+    base, n, nombre = ("resultado-" if html else "texto-") + key, 2, ("resultado-" if html else "texto-") + key + ext
+    while nombre in job.list_files():
+        nombre, n = f"{base}-{n}{ext}", n + 1
+    return job.write_file(nombre, html or texto)
+
+
 def run_subagent(job: Job, key: str, tarea: str) -> str:
     spec = SUBAGENTS[key]
     job.set_agent(key, "trabajando", tarea)
     job.event(key, "inicio", tarea)
     try:
-        tools = _file_tools(job, can_write=key != "revisa")
+        saved: list = []
+        tools = _file_tools(job, can_write=key != "revisa", saved=saved)
         system = spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}" + (ECO_SUB if ECONOMICO else "")
         if spec["web"] and engine.PROVIDER != "anthropic":
             system += ("\n\nIMPORTANTE: en este equipo NO tienes acceso a internet. Trabaja con lo que sabes, di claramente "
@@ -186,7 +206,23 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
         result = engine.get_loop()(
             job, system=system, user=tarea, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=SUB_ITERS,
             extra={**COMMON, **_effort(spec["effort"])}, describe=_describe,
-            on_action=lambda d: job.event(key, "accion", d)) or "Hecho."
+            on_action=lambda d: job.event(key, "accion", d))
+        if key != "revisa" and not saved:
+            # Muchos modelos escriben el trabajo en el chat en vez de guardarlo: se les insiste una vez y, si no, se guarda su texto.
+            job.event(key, "accion", "↻ No guardó ningún archivo: se le pide que lo guarde")
+            again = engine.get_loop()(
+                job, system=system, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=4,
+                user=tarea + "\n\nIMPORTANTE: tu intento anterior no guardó ningún archivo y el trabajo se perdió. Guárdalo AHORA con "
+                "guardar_archivo (contenido completo y compacto); no lo escribas en el chat.",
+                extra={**COMMON, **_effort(spec["effort"])}, describe=_describe, on_action=lambda d: job.event(key, "accion", d))
+            result = again or result
+        if key != "revisa" and not saved:
+            nombre = _rescatar(job, key, result)
+            if not nombre:
+                raise RuntimeError("No produjo ningún archivo. Prueba con otro modelo o con un encargo más corto.")
+            job.event(key, "accion", f"💾 {nombre} (guardado automáticamente a partir de su respuesta)")
+            result = f"Trabajo guardado en {nombre}. " + result[:200]
+        result = result or "Hecho."
         job.event(key, "resultado", result)
         job.set_agent(key, "hecho")
         if len(result) > MAX_RESULT:  # el jefe no necesita el informe entero: el trabajo está en los archivos

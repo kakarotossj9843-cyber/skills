@@ -236,3 +236,25 @@ def test_respuesta_cortada_se_reintenta(mods, monkeypatch):
     j = job.Job("diseña algo grande")
     assert team.run_subagent(j, "disena", "haz a.html") == "listo"
     assert (j.files / "a.html").read_text() == "<h1>ok</h1>"
+
+
+def test_agente_que_no_guarda_se_rescata(mods, monkeypatch):
+    """Un modelo que deja el HTML en el chat: se le insiste y, si sigue sin guardar, se guarda su texto."""
+    from types import SimpleNamespace as N
+    job, team, _ = mods
+    from equipo import engine
+
+    def create(model, messages, tools=None, max_tokens=None):
+        html = "```html\n<!DOCTYPE html><html><body><h1>En el chat</h1>" + "x" * 100 + "</body></html>\n```"
+        return N(choices=[N(message=_Msg(html), finish_reason="stop")], usage=None)
+
+    monkeypatch.setattr(engine, "PROVIDER", "openai")
+    monkeypatch.setattr(engine, "_openai_client", lambda: N(chat=N(completions=N(create=create))))
+    j = job.Job("diseña")
+    out = team.run_subagent(j, "disena", "haz algo")
+    assert "resultado-disena.html" in j.list_files() and "<h1>En el chat</h1>" in (j.files / "resultado-disena.html").read_text()
+    assert out.startswith("Trabajo guardado")
+    # y si no hay nada aprovechable, falla con un mensaje claro (no «Hecho.» en silencio)
+    monkeypatch.setattr(engine, "_openai_client", lambda: N(chat=N(completions=N(
+        create=lambda **k: N(choices=[N(message=_Msg("ok"), finish_reason="stop")], usage=None)))))
+    assert team.run_subagent(job.Job("otro"), "escribe", "x").startswith("ERROR de Escribe")
