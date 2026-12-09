@@ -244,19 +244,21 @@
   const textOf = (m) => (m.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
 
   /** Ejecuta las herramientas que pida la IA hasta tener la respuesta final. */
-  async function run({ system, messages, tools = [], handlers = {}, effort = 'medium', max_tokens = 16000, format, maxTurns = 25, onStep }) {
+  async function run({ system, messages, tools = [], handlers = {}, effort = 'medium', max_tokens = 16000, format, maxTurns = 25, onStep, check, done }) {
     const msgs = messages.slice();
     if (provider() !== 'claude' && tools.some((t) => /^web_(search|fetch)_/.test(t.type || ''))) {
       tools = tools.filter((t) => !/^web_(search|fetch)_/.test(t.type || '')).concat(FREE_WEB_TOOLS);
       handlers = Object.assign({}, handlers, FREE_WEB_HANDLERS);
     }
     for (let turn = 0; turn < maxTurns; turn++) {
+      if (check) check();                                       // el llamador puede cortar el bucle (cancelar, tope de tokens)
       const body = { max_tokens, messages: msgs, output_config: { effort } };
       if (system) body.system = system;
       if (format) body.output_config.format = format;
       if (tools.length) body.tools = tools;
       const res = await request(body);
       if (onStep) onStep(res);
+      if (check) check();
       if (res.stop_reason === 'refusal') throw new Error('La IA no puede ayudar con esa petición.');
       msgs.push({ role: 'assistant', content: res.content });
       if (res.stop_reason === 'pause_turn') continue;           // búsqueda web larga de Claude: continuar
@@ -273,6 +275,7 @@
         }
       }));
       msgs.push({ role: 'user', content: results });
+      if (done && done()) return { message: res, text: textOf(res), messages: msgs };   // p. ej. ya se entregó: no gastar otra llamada
     }
     throw new Error('La IA necesitó demasiados pasos. Prueba con una petición más concreta.');
   }

@@ -38,6 +38,12 @@ Cada app te lo pide al usarla por primera vez (o en el botón **✳ IA**). Puede
 - **¿Cuál elegir?** Para empezar, Gemini (solo necesitas tu cuenta de Google). Si se te acaban los usos del día,
   pásate a **NVIDIA** (la mejor gratuita en calidad y cantidad) o a **Groq**. Claude sigue siendo el más capaz, pero es de pago.
 
+## Equipo de agentes: ahorro y control (v1.2)
+
+- **💸 Modo ahorro** (activado por defecto): respuestas más cortas, menos pasos, una sola búsqueda web por agente y un tope de 100K tokens por trabajo. Desmárcalo bajo el cuadro de texto si quieres el máximo de calidad.
+- **Cancelar trabajo**: detiene al equipo; los archivos ya creados se conservan.
+- Si cambias de firma o de móvil, **desinstala la versión anterior** antes de instalar el APK nuevo (Android no deja instalar una app firmada con otra clave encima).
+
 ## Tus datos
 
 - Todo se guarda **en el teléfono** (no hay servidor). Si desinstalas la app, se borran.

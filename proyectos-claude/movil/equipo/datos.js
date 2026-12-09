@@ -6,6 +6,23 @@
   const EXT = ['.md', '.txt', '.html', '.svg', '.css', '.json', '.csv'];
   let JOBS = Store.load('equipo-trabajos', {});
   const active = new Set();
+  const CANCEL = new Set();
+  class Cancelado extends Error {}
+  // Modo ahorro (activado por defecto): Menos tokens = menos gasto y menos esperas en los planes gratuitos.
+  const eco = () => Store.load('equipo-eco', true) !== false;
+  const setEco = (v) => Store.save('equipo-eco', !!v);
+  const WEB_ECO = [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 },
+                   { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 1, max_content_tokens: 3000 }];
+  const cfgNow = () => eco()
+    ? { eco: true, maxOut: 4000, maxRead: 6000, maxResult: 600, subTurns: 8, bossTurns: 6, effort: 'low', cap: 100000, web: WEB_ECO }
+    : { eco: false, maxOut: 16000, maxRead: 40000, maxResult: 4000, subTurns: 20, bossTurns: 18, effort: null, cap: 0, web: Claude.WEB_TOOLS };
+  const ECO_SUB = '\n\nMODO AHORRO: sé breve. Archivos concisos (lo justo para cumplir el encargo), sin repetir contenido, no releas archivos innecesariamente y termina con un informe de máximo 3 líneas.';
+  const ECO_JEFE = '\n\nMODO AHORRO: usa el MÍNIMO de subagentes y de llamadas. Encargos cortos y concretos. Solo llama a `revisa` si el encargo es importante o lo pide; no hagas rondas de correcciones. Entrega en cuanto tengas el resultado.';
+  /** Se llama entre pasos: corta el trabajo si lo han cancelado o se pasó del tope de tokens. */
+  function check(j, cfg) {
+    if (!CANCEL.has(j.id) && cfg.cap && j.uso.entrada + j.uso.salida >= cfg.cap) { CANCEL.add(j.id); j._razon = `Tope de ${cfg.cap / 1000}K tokens alcanzado (modo ahorro)`; }
+    if (CANCEL.has(j.id)) throw new Cancelado(j._razon || 'Cancelado por el usuario');
+  }
   const save = () => {
     const ids = Object.keys(JOBS).sort().reverse();
     for (const id of ids.slice(15)) delete JOBS[id];      // guarda los 15 últimos
@@ -60,14 +77,14 @@ Cómo trabajas:
     if (!EXT.some((e) => n.toLowerCase().endsWith(e))) throw new Error('Extensión no permitida. Usa: ' + EXT.join(', '));
     return n;
   }
-  function fileTools(j, canWrite) {
+  function fileTools(j, canWrite, cfg) {
     const tools = [
       { name: 'listar_archivos', description: 'Lista los archivos del trabajo.', input_schema: { type: 'object', properties: {} } },
       { name: 'leer_archivo', description: 'Lee un archivo del trabajo.', input_schema: { type: 'object', properties: { nombre: { type: 'string' } }, required: ['nombre'] } },
     ];
     const handlers = {
       listar_archivos: () => Object.keys(j.archivos).sort(),
-      leer_archivo: (i) => { const n = checkName(i.nombre); if (!(n in j.archivos)) return 'No existe. Archivos: ' + Object.keys(j.archivos).join(', '); return j.archivos[n]; },
+      leer_archivo: (i) => { const n = checkName(i.nombre); if (!(n in j.archivos)) return 'No existe. Archivos: ' + Object.keys(j.archivos).join(', '); const t = j.archivos[n]; return t.length <= cfg.maxRead ? t : t.slice(0, cfg.maxRead) + `\n[...recortado: el archivo tiene ${t.length} caracteres]`; },
     };
     if (canWrite) {
       tools.push({ name: 'guardar_archivo', description: 'Crea o reemplaza un archivo del trabajo (.md, .html, .svg, .txt, .json, .csv, .css).',
@@ -84,18 +101,20 @@ Cómo trabajas:
     return null;
   }
 
-  async function runSub(j, key, tarea) {
+  async function runSub(j, key, tarea, cfg) {
     const spec = SUB[key];
     setAgent(j, key, 'trabajando', tarea); ev(j, key, 'inicio', tarea);
     try {
-      const ft = fileTools(j, key !== 'revisa');
-      const r = await Claude.run({ system: spec.system + '\n\nEncargo original del usuario (contexto): ' + j.encargo, effort: 'medium', maxTurns: 20,
-        tools: ft.tools.concat(spec.web ? Claude.WEB_TOOLS : []), handlers: ft.handlers, messages: [{ role: 'user', content: tarea }],
+      const ft = fileTools(j, key !== 'revisa', cfg);
+      const r = await Claude.run({ system: spec.system + '\n\nEncargo original del usuario (contexto): ' + j.encargo + (cfg.eco ? ECO_SUB : ''), effort: cfg.effort || 'medium', maxTurns: cfg.subTurns, max_tokens: cfg.maxOut,
+        check: () => check(j, cfg),
+        tools: ft.tools.concat(spec.web ? cfg.web : []), handlers: ft.handlers, messages: [{ role: 'user', content: tarea }],
         onStep: (m) => { usage(j, m); for (const b of m.content || []) { const d = describe(b); if (d) ev(j, key, 'accion', d); } } });
       const out = r.text || 'Hecho.';
       ev(j, key, 'resultado', out); setAgent(j, key, 'hecho');
-      return out;
+      return out.length > cfg.maxResult ? out.slice(0, cfg.maxResult) + ' [...recortado; lee los archivos para ver el detalle]' : out;
     } catch (e) {
+      if (e instanceof Cancelado) { ev(j, key, 'error', e.message); setAgent(j, key, 'libre'); return 'CANCELADO: ' + e.message; }
       ev(j, key, 'error', e.message); setAgent(j, key, 'error');
       return 'ERROR de ' + spec.nombre + ': ' + e.message;
     }
@@ -103,8 +122,9 @@ Cómo trabajas:
 
   async function runJob(j) {
     active.add(j.id);
+    const cfg = cfgNow();
     let delivered = null;
-    const ft = fileTools(j, false);
+    const ft = fileTools(j, false, cfg);
     const tools = [
       { name: 'delegar', description: 'Encarga tareas a los subagentes. Las de la lista se ejecutan EN PARALELO; si una depende de otra, delégala después. Devuelve el resultado de cada uno.',
         input_schema: { type: 'object', required: ['tareas'], properties: { tareas: { type: 'array', items: { type: 'object', required: ['subagente', 'tarea'],
@@ -115,10 +135,15 @@ Cómo trabajas:
     ];
     const handlers = Object.assign({}, ft.handlers, {
       delegar: async (i) => {
-        const tareas = (i.tareas || []).filter((t) => SUB[t.subagente]).slice(0, 6);
+        check(j, cfg);
+        const validas = (i.tareas || []).filter((t) => SUB[t.subagente]);
+        const avisos = (i.tareas || []).filter((t) => !SUB[t.subagente]).map((t) => `AVISO: subagente desconocido «${t.subagente}» (usa busca, escribe, disena o revisa); tarea ignorada.`);
+        if (validas.length > 6) avisos.push(`AVISO: máximo 6 tareas por llamada; se ignoran ${validas.length - 6}. Pídelas en otra llamada.`);
+        const tareas = validas.slice(0, 6);
+        if (!tareas.length) return avisos.join('\n') || 'No se indicó ninguna tarea.';
         tareas.forEach((t) => ev(j, 'jefe', 'delega', `→ ${SUB[t.subagente].nombre}: ${t.tarea}`));
-        const res = await Promise.all(tareas.map((t) => runSub(j, t.subagente, t.tarea)));
-        return tareas.map((t, k) => `## ${SUB[t.subagente].nombre}\n${res[k]}`).join('\n\n');
+        const res = await Promise.all(tareas.map((t) => runSub(j, t.subagente, t.tarea, cfg)));
+        return avisos.concat(tareas.map((t, k) => `## ${SUB[t.subagente].nombre}\n${res[k]}`)).join('\n\n');
       },
       entregar: (i) => {
         const files = (i.archivos || []).filter((f) => f in j.archivos);
@@ -128,18 +153,23 @@ Cómo trabajas:
     });
     setAgent(j, 'jefe', 'trabajando', 'Planificando el encargo'); ev(j, 'jefe', 'inicio', j.encargo);
     try {
-      await Claude.run({ system: JEFE, effort: 'high', maxTurns: 18, tools, handlers, messages: [{ role: 'user', content: j.encargo }],
+      await Claude.run({ system: JEFE + (cfg.eco ? ECO_JEFE : ''), effort: cfg.effort || 'high', maxTurns: cfg.bossTurns, max_tokens: cfg.maxOut, check: () => check(j, cfg), done: () => !!delivered, tools, handlers, messages: [{ role: 'user', content: j.encargo }],
         onStep: (m) => { usage(j, m); const t = Claude.textOf(m); if (t) ev(j, 'jefe', 'mensaje', t); } });
       setAgent(j, 'jefe', 'hecho');
       Object.assign(j, { estado: 'hecho', fin: new Date().toISOString(),
         resumen: delivered ? delivered.resumen : 'El equipo terminó sin una entrega formal. Revisa los archivos.',
         entregables: delivered ? delivered.archivos : Object.keys(j.archivos).sort() });
     } catch (e) {
+      if (e instanceof Cancelado) {
+        ev(j, 'jefe', 'error', e.message); setAgent(j, 'jefe', 'libre');
+        Object.assign(j, { estado: 'cancelado', fin: new Date().toISOString(), resumen: `Trabajo detenido: ${e.message}. Los archivos que ya se habían creado siguen disponibles.`, entregables: Object.keys(j.archivos).sort() });
+        return;
+      }
       ev(j, 'jefe', 'error', e.message); setAgent(j, 'jefe', 'error');
       Object.assign(j, { estado: 'error', error: e.message, fin: new Date().toISOString(), entregables: Object.keys(j.archivos).sort() });
     } finally {
       for (const a of Object.values(j.agentes)) if (a.estado === 'trabajando') a.estado = 'libre';
-      save(); active.delete(j.id);
+      save(); active.delete(j.id); CANCEL.delete(j.id); delete j._razon;
     }
   }
 
@@ -154,6 +184,10 @@ Cómo trabajas:
       const j = newJob(enc); runJob(j); return { id: j.id };
     }
     if (p[0] === 'trabajos' && !p[1]) return Object.values(JOBS).sort((a, b) => b.id.localeCompare(a.id)).map((j) => ({ id: j.id, encargo: j.encargo, estado: j.estado, creado: j.creado }));
+    if (p[0] === 'trabajos' && p[1] && p[2] === 'cancelar' && method === 'POST') {
+      if (!active.has(p[1])) throw new Error('Ese trabajo no está en marcha');
+      CANCEL.add(p[1]); return { ok: true };
+    }
     if (p[0] === 'trabajos' && p[1] && !p[2]) {
       const j = JOBS[p[1]]; if (!j) throw new Error('No existe');
       const desde = +(new URLSearchParams(query || '').get('desde') || 0);
@@ -166,5 +200,5 @@ Cómo trabajas:
     }
     throw new Error('Ruta desconocida: ' + path);
   }
-  window.EquipoLocal = { handle };
+  window.EquipoLocal = { handle, eco, setEco };
 })();
