@@ -39,12 +39,18 @@ Ideas de encargos:
 trabajan Escribe y Diseña, sin investigación ni revisión y con menos vueltas. Cuesta bastante menos; úsalo
 cuando no necesites datos de internet ni segunda opinión.
 
+**Cómo trabaja ahora (v2, por defecto):** los 4 agentes siguen haciendo su parte, pero con un proceso fijo y
+barato: el jefe hace un plan en **una** llamada → Busca → Escribe → Diseña → Revisa → una ronda de correcciones
+si hace falta → entrega. Cada agente recibe el trabajo del anterior dentro de su encargo (no gasta turnos leyendo
+archivos), responde una sola vez (el código guarda su respuesta) y el resumen final lo compone el código.
+Si prefieres el jefe que decide libremente con herramientas (más flexible y más caro): `EQUIPO_JEFE=agente`.
+
 ## Seguridad
 
 - Los agentes solo pueden leer y escribir dentro de la carpeta de su trabajo, y solo texto (.md, .html, .svg…).
 - Las piezas HTML que crean se muestran aisladas (sin JavaScript ni acceso a la aplicación).
-- **Modo ahorro (v2):** cada agente usa el modelo más barato que le sirve (Haiku para Busca y Revisa, Sonnet para
-  el jefe, Escribe y Diseña), sin razonamiento extendido, con límites de salida por agente, el jefe sin leer
+- **Modo ahorro (v2):** cada agente usa el modelo más barato que le sirve (Haiku para el jefe, Busca, Escribe y Revisa; Sonnet
+  para Diseña), sin razonamiento extendido, con límites de salida por agente, el jefe sin leer
   archivos y los subagentes devolviéndole solo un resumen corto (el contenido va en los archivos). Hay un tope de
   tokens por trabajo (`EQUIPO_MAX_TOKENS`, 120 000 por defecto) y la web/`job.json` muestran el gasto por agente.
   La búsqueda web es propia (`equipo/web.py`): consulta DuckDuckGo, descarga las páginas, las reduce a unos

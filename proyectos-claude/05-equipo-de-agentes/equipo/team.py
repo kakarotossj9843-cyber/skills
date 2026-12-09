@@ -19,10 +19,10 @@ from . import web
 from .job import Job
 
 # Versión ligera: cada agente usa el modelo más barato que sirve para su trabajo (se pueden cambiar por .env).
-MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-sonnet-5-5")
+MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-haiku-5-5")
 MODELS = {
     "busca": os.getenv("EQUIPO_MODELO_BUSCA", "claude-haiku-5-5"),
-    "escribe": os.getenv("EQUIPO_MODELO_ESCRIBE", os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-sonnet-5-5")),
+    "escribe": os.getenv("EQUIPO_MODELO_ESCRIBE", os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-haiku-5-5")),
     "disena": os.getenv("EQUIPO_MODELO_DISENA", os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-sonnet-5-5")),
     "revisa": os.getenv("EQUIPO_MODELO_REVISA", "claude-haiku-5-5"),
 }
@@ -219,8 +219,8 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
         return f"ERROR de {spec['nombre']}: {e}"
 
 
-def run_job(job: Job) -> None:
-    """El jefe dirige al equipo hasta entregar."""
+def run_job_agente(job: Job) -> None:
+    """Modo «agente» (EQUIPO_JEFE=agente): el jefe decide libremente con herramientas. Más flexible, más caro."""
     delivered: dict = {}
     mini = job.data.get("modo") == "mini"
 
@@ -280,3 +280,161 @@ def run_job(job: Job) -> None:
         job.event("jefe", "error", str(e))
         job.set_agent("jefe", "error")
         job.finish("error", error=str(e))
+
+
+# =====================================================================================================
+#  PIPELINE LIGERO (por defecto): los 4 agentes trabajan, con el mínimo de llamadas
+#  plan (1 llamada barata) → Busca → Escribe → Diseña → Revisa → (1 ronda de correcciones) → entrega
+#  · cada agente recibe el trabajo del anterior YA DENTRO de su encargo (nada de turnos leyendo archivos)
+#  · cada agente responde UNA vez y el código guarda su respuesta en el archivo (nada de turnos guardando)
+#  · el resumen final lo compone el código (sin llamada al jefe)
+# =====================================================================================================
+FILES = {"busca": "investigacion.md", "escribe": "textos.md", "disena": "diseno.html"}
+PIPE = {
+    "busca": ("Eres «Busca», investigador. Busca info actual y fiable (máx. 3 búsquedas; lee una web solo si hace falta). "
+              "Tu respuesta final ES la nota de investigación: datos clave en viñetas cortas con enlace a la fuente, "
+              "máx. 350 palabras, sin introducción ni despedida."),
+    "escribe": ("Eres «Escribe», redactor. Textos claros y persuasivos, sin relleno, en el idioma y tono del encargo. "
+                "Tu respuesta ES el documento final en Markdown, sin introducción ni comentarios."),
+    "disena": ("Eres «Diseña», diseñador. Tu respuesta ES un único archivo HTML autocontenido (CSS en <style>, sin JS, sin "
+               "imágenes externas: SVG inline y degradados), moderno, buen contraste, responsive. CSS compacto, sin "
+               "comentarios. Usa los textos dados tal cual. Empieza en <!DOCTYPE html>; nada fuera del HTML."),
+    "revisa": ("Eres «Revisa», control de calidad. Compara los archivos con el encargo: errores, datos sin fuente, ortografía, "
+               "tono, que el diseño use los textos correctos. Primera línea SIEMPRE «VEREDICTO: APROBADO» o «VEREDICTO: CAMBIOS». "
+               "Si hay cambios, máx. 5 líneas, cada una con el formato «[escribe] cambio» o «[disena] cambio». Sin cambios cosméticos."),
+}
+PIPE_TOKENS = {"busca": 1800, "escribe": 3500, "disena": 7000, "revisa": 600}
+PLAN_TOOL = {
+    "name": "plan", "description": "Plan del trabajo: qué agentes hacen falta y qué debe hacer cada uno.",
+    "input_schema": {"type": "object", "properties": {
+        "investigar": {"type": "string", "description": "Qué investigar en internet (vacío si el encargo no lo necesita)."},
+        "escribir": {"type": "string", "description": "Qué textos redactar: formato, tono, extensión (vacío si no hay que redactar)."},
+        "disenar": {"type": "string", "description": "Qué pieza visual crear: tipo, formato, estilo (vacío si no piden diseño)."},
+    }, "required": ["investigar", "escribir", "disenar"]},
+}
+
+
+def _call(job: Job, key: str, system: str, user: str, model: str | None = None, tools: list | None = None) -> str:
+    """Una llamada de un agente. Con herramientas (solo Busca) usa el bucle de herramientas; sin ellas, una sola respuesta."""
+    model = model or MODELS[key]
+    kw = dict(**COMMON, model=model, max_tokens=PIPE_TOKENS.get(key, 1000), **_effort(model, "low"),
+              system=system, messages=[{"role": "user", "content": user}])
+    if tools:
+        last = None
+        for msg in client.beta.messages.tool_runner(**kw, tools=tools, max_iterations=8):
+            last = msg
+            job.add_usage(msg.usage, key)
+            _check_budget(job)
+    else:
+        last = client.beta.messages.create(**kw)
+        job.add_usage(last.usage, key)
+        _check_budget(job)
+    if last is None or last.stop_reason == "refusal":
+        raise RuntimeError("no pudo completar la tarea")
+    if last.stop_reason == "max_tokens":
+        job.event(key, "accion", "⚠️ respuesta cortada por el límite de tokens")
+    return "\n".join(b.text for b in last.content if b.type == "text").strip()
+
+
+def _strip_fence(text: str) -> str:
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        t = t.rsplit("```", 1)[0]
+    return t.strip()
+
+
+def _agent_step(job: Job, key: str, task: str, user: str, tools: list | None = None, system: str | None = None) -> str:
+    job.set_agent(key, "trabajando", task)
+    job.event(key, "inicio", task)
+    try:
+        out = _call(job, key, (system or PIPE[key]) + f"\n\nEncargo original: {job.data['encargo'][:1500]}", user, tools=tools)
+        if not out:
+            raise RuntimeError("respuesta vacía")
+        job.event(key, "resultado", out[:300])
+        job.set_agent(key, "hecho")
+        return out
+    except Exception as e:  # noqa: BLE001
+        job.event(key, "error", str(e))
+        job.set_agent(key, "error")
+        raise
+
+
+def _save(job: Job, key: str, text: str) -> None:
+    text = _strip_fence(text) if key == "disena" else text
+    job.event(key, "accion", "💾 " + job.write_file(FILES[key], text))
+
+
+def run_job_pipeline(job: Job) -> None:
+    mini = job.data.get("modo") == "mini"
+    job.set_agent("jefe", "trabajando", "Planificando")
+    job.event("jefe", "inicio", job.data["encargo"])
+    try:
+        resp = client.beta.messages.create(
+            **COMMON, model=MODEL_JEFE, max_tokens=700, **_effort(MODEL_JEFE, "low"),
+            system=("Planificas el trabajo de un equipo: investiga (internet), escribe (textos) y disena (HTML). Rellena SOLO lo que el "
+                    "encargo necesita; deja vacío lo que no. Cada tarea: 1-3 frases con lo imprescindible (objetivo, público, tono, idioma, formato)."),
+            tools=[PLAN_TOOL], tool_choice={"type": "tool", "name": "plan"},
+            messages=[{"role": "user", "content": job.data["encargo"]}])
+        job.add_usage(resp.usage, "jefe")
+        plan = next((b.input for b in resp.content if b.type == "tool_use"), None)
+        if not plan:
+            raise RuntimeError("el jefe no pudo planificar")
+        t_inv, t_esc, t_dis = (plan.get(k, "").strip() for k in ("investigar", "escribir", "disenar"))
+        if mini:
+            t_inv = ""
+        if not (t_esc or t_dis or t_inv):
+            t_esc = job.data["encargo"]
+        job.event("jefe", "delega", " · ".join(f"{n}: {t}" for n, t in (("Busca", t_inv), ("Escribe", t_esc), ("Diseña", t_dis)) if t))
+        job.set_agent("jefe", "libre")
+
+        notas = ""
+        if t_inv:
+            try:
+                notas = _agent_step(job, "busca", t_inv, t_inv, tools=_web_tools(job))
+                _save(job, "busca", notas)
+            except BudgetExceeded:
+                raise
+            except Exception:  # noqa: BLE001  (sin investigación seguimos: Escribe usará lo que sabe)
+                notas = ""
+        ctx = f"\n\nInvestigación disponible (úsala, cita las fuentes):\n{notas}" if notas else ""
+        if t_esc:
+            textos = _agent_step(job, "escribe", t_esc, t_esc + ctx)
+            _save(job, "escribe", textos)
+        else:
+            textos = ""
+        if t_dis:
+            base = f"\n\nTextos a usar tal cual:\n{textos}" if textos else ctx
+            _save(job, "disena", _agent_step(job, "disena", t_dis, t_dis + base))
+
+        verdict = ""
+        if not mini and (t_esc or t_dis):
+            files = {k: job.read_file(FILES[k])[:FILE_CHARS] for k in ("escribe", "disena") if (job.files / FILES[k]).exists()}
+            bundle = "\n\n".join(f"=== {FILES[k]} ===\n{v}" for k, v in files.items())
+            try:
+                verdict = _agent_step(job, "revisa", "Control de calidad", bundle)
+            except BudgetExceeded:
+                raise
+            except Exception:  # noqa: BLE001
+                verdict = ""
+            if "VEREDICTO: CAMBIOS" in verdict.upper():  # UNA ronda de correcciones y se entrega sin volver a revisar
+                for key in ("escribe", "disena"):
+                    pts = [ln for ln in verdict.splitlines() if ln.strip().lower().startswith(f"[{key}]")]
+                    if key in files and pts:
+                        fixed = _agent_step(job, key, "Corrige: " + " ".join(pts)[:150],
+                                            "Aplica SOLO estos cambios y devuelve el archivo completo corregido:\n" + "\n".join(pts)
+                                            + f"\n\nArchivo actual:\n{files[key]}")
+                        _save(job, key, fixed)
+        outs = job.list_files()
+        estado = ("aprobado por Revisa" if "APROBADO" in verdict.upper() else "corregido tras la revisión") if verdict else "sin revisión"
+        job.event("jefe", "entrega", f"Listo ({estado}): " + ", ".join(outs))
+        job.set_agent("jefe", "hecho")
+        job.finish("hecho", f"Trabajo terminado, {estado}. Archivos: {', '.join(outs)}.", outs)
+    except Exception as e:  # noqa: BLE001
+        job.event("jefe", "error", str(e))
+        job.set_agent("jefe", "error")
+        job.finish("error", error=str(e))
+
+
+def run_job(job: Job) -> None:
+    (run_job_agente if os.getenv("EQUIPO_JEFE", "pipeline").strip().lower() == "agente" else run_job_pipeline)(job)
