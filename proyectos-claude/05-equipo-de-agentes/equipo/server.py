@@ -10,13 +10,13 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import engine, team
+from . import team
 from .job import JOBS_DIR, Job
 
 TOKEN = os.getenv("EQUIPO_WEB_TOKEN", "").strip()
 MAX_ACTIVE = int(os.getenv("EQUIPO_MAX_TRABAJOS", "2"))
 app = FastAPI(title="Equipo de agentes")
-_active: dict[str, Job] = {}
+_active: set[str] = set()
 _lock = threading.Lock()
 
 MIME = {".html": "text/html", ".svg": "image/svg+xml", ".md": "text/markdown", ".txt": "text/plain",
@@ -39,11 +39,6 @@ async def auth(request: Request, call_next):
     return await call_next(request)
 
 
-@app.on_event("startup")
-def _recover() -> None:
-    Job.recover_orphans()
-
-
 @app.get("/")
 def index():
     return FileResponse(Path(__file__).parent / "web" / "index.html")
@@ -58,53 +53,18 @@ def _run(job: Job) -> None:
         team.run_job(job)
     finally:
         with _lock:
-            _active.pop(job.id, None)
-
-
-@app.get("/api/estado")
-def estado():
-    return {"proveedor": engine.PROVIDER, "clave": engine.has_key()}
-
-
-class Clave(BaseModel):
-    proveedor: str
-    clave: str = Field(max_length=400)
-    base_url: str = Field(default="", max_length=300)
-    modelo: str = Field(default="", max_length=100)
-    guardar: bool = True
-
-
-@app.post("/api/clave")
-def set_key(c: Clave):
-    """Pone la clave desde la web. Nunca se devuelve ni se registra."""
-    try:
-        engine.configure(c.proveedor, c.clave, c.base_url, c.modelo, c.guardar)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    team.apply_settings()
-    return {"proveedor": engine.PROVIDER, "clave": engine.has_key()}
+            _active.discard(job.id)
 
 
 @app.post("/api/trabajos")
 def create(e: Encargo):
-    if not engine.has_key():
-        raise HTTPException(400, "Falta la clave de API: pégala en el aviso naranja de la web")
     with _lock:
         if len(_active) >= MAX_ACTIVE:
             raise HTTPException(429, f"Ya hay {len(_active)} trabajos en marcha; espera a que terminen")
         job = Job(e.encargo.strip())
-        _active[job.id] = job
+        _active.add(job.id)
     threading.Thread(target=_run, args=(job,), daemon=True).start()
     return {"id": job.id}
-
-
-@app.post("/api/trabajos/{job_id}/cancelar")
-def cancel(job_id: str):
-    job = _active.get(job_id)
-    if not job:
-        raise HTTPException(404, "Ese trabajo no está en marcha")
-    job.cancel()
-    return {"ok": True}
 
 
 @app.get("/api/trabajos")

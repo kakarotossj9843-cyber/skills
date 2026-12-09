@@ -164,13 +164,11 @@
     let text = msg.content || '';
     if (Array.isArray(text)) text = text.map((p) => p.text || '').join('');
     if (text) content.push({ type: 'text', text: String(text) });
-    const cut = ch.finish_reason === 'length';          // se acabó el espacio de la respuesta: lo último (p. ej. un archivo grande) está cortado
     for (const c of msg.tool_calls || []) {
-      let input = null; try { input = JSON.parse(c.function.arguments || '{}'); } catch (e) { input = null; }
-      if (input === null) continue;                      // llamada incompleta: no se ejecuta
+      let input = {}; try { input = JSON.parse(c.function.arguments || '{}'); } catch (e) { input = {}; }
       content.push({ type: 'tool_use', id: c.id || 'call_' + Math.random().toString(36).slice(2), name: c.function.name, input });
     }
-    const stop = cut && !content.some((b) => b.type === 'tool_use') ? 'max_tokens' : content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn';
+    const stop = (msg.tool_calls || []).length ? 'tool_use' : ch.finish_reason === 'length' ? 'max_tokens' : 'end_turn';
     return { content, stop_reason: stop, usage: { input_tokens: (j.usage && j.usage.prompt_tokens) || 0, output_tokens: (j.usage && j.usage.completion_tokens) || 0 } };
   }
   async function requestFree(body) {
@@ -187,8 +185,8 @@
       const err = j.error ? (j.error.message || JSON.stringify(j.error)) : '';
       if (r.ok && !j.error) return fromOpenAI(j);
       // Límite por minuto de los planes gratis: esperar y reintentar (hasta 3 veces)
-      if ((r.status === 429 || r.status === 503) && attempt < 6) {
-        const wait = Math.min(60, +(r.headers.get('retry-after') || 0) || 10 * (attempt + 1));
+      if ((r.status === 429 || r.status === 503) && attempt < 3) {
+        const wait = Math.min(60, +(r.headers.get('retry-after') || 0) || 8 * (attempt + 1));
         await sleep(wait * 1000); continue;
       }
       throw new Error(friendlyError(r.status, err || r.statusText, P));
@@ -246,28 +244,22 @@
   const textOf = (m) => (m.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
 
   /** Ejecuta las herramientas que pida la IA hasta tener la respuesta final. */
-  async function run({ system, messages, tools = [], handlers = {}, effort = 'medium', max_tokens = 16000, format, maxTurns = 25, onStep, check, done }) {
+  async function run({ system, messages, tools = [], handlers = {}, effort = 'medium', max_tokens = 16000, format, maxTurns = 25, onStep }) {
     const msgs = messages.slice();
     if (provider() !== 'claude' && tools.some((t) => /^web_(search|fetch)_/.test(t.type || ''))) {
       tools = tools.filter((t) => !/^web_(search|fetch)_/.test(t.type || '')).concat(FREE_WEB_TOOLS);
       handlers = Object.assign({}, handlers, FREE_WEB_HANDLERS);
     }
     for (let turn = 0; turn < maxTurns; turn++) {
-      if (check) check();                                       // el llamador puede cortar el bucle (cancelar, tope de tokens)
       const body = { max_tokens, messages: msgs, output_config: { effort } };
       if (system) body.system = system;
       if (format) body.output_config.format = format;
       if (tools.length) body.tools = tools;
       const res = await request(body);
       if (onStep) onStep(res);
-      if (check) check();
       if (res.stop_reason === 'refusal') throw new Error('La IA no puede ayudar con esa petición.');
       msgs.push({ role: 'assistant', content: res.content });
       if (res.stop_reason === 'pause_turn') continue;           // búsqueda web larga de Claude: continuar
-      if (res.stop_reason === 'max_tokens') {                  // la respuesta se cortó a medias: pedir una versión más corta y seguir
-        msgs.push({ role: 'user', content: 'Tu respuesta se cortó por ser demasiado larga y NO se guardó nada. Hazlo de nuevo mucho más compacto (menos texto, CSS mínimo, sin comentarios) y guárdalo con la herramienta.' });
-        continue;
-      }
       if (res.stop_reason !== 'tool_use') return { message: res, text: textOf(res), messages: msgs };
       const uses = res.content.filter((b) => b.type === 'tool_use');
       const results = await Promise.all(uses.map(async (u) => {
@@ -281,7 +273,6 @@
         }
       }));
       msgs.push({ role: 'user', content: results });
-      if (done && done()) return { message: res, text: textOf(res), messages: msgs };   // p. ej. ya se entregó: no gastar otra llamada
     }
     throw new Error('La IA necesitó demasiados pasos. Prueba con una petición más concreta.');
   }

@@ -35,35 +35,6 @@ Ideas de encargos:
 - «Landing para mi curso de 97 €: investiga la competencia, escribe los textos y diséñala.»
 - «Carrusel de Instagram de 6 diapositivas con consejos para usar Claude en el trabajo.»
 
-## En el móvil con Termux (Android)
-
-```bash
-pkg install -y git
-git clone -b ccr-b9ba8f24-ng3y1b https://github.com/kakarotossj9843-cyber/skills
-cd skills/proyectos-claude/05-equipo-de-agentes
-bash termux.sh
-```
-
-El script instala todo y arranca el servidor. Luego abre `http://localhost:8004` en el navegador del móvil: la web te pide la clave en un aviso naranja (se guarda solo en tu móvil, en `.env`). La primera instalación compila librerías y puede
-tardar bastante (con buena batería y wifi). No está probado en todos los modelos de móvil.
-
-## Otros proveedores (no solo Anthropic)
-
-Con `EQUIPO_PROVIDER=openai` el equipo funciona con cualquier API compatible con OpenAI: OpenAI, Gemini, Groq,
-OpenRouter u **Ollama en tu ordenador (gratis)**. Mira el bloque al final de `.env.example`. Si no pones clave de
-Anthropic pero sí `EQUIPO_API_KEY`/`OPENAI_API_KEY`, lo elige solo.
-Limitaciones con otros proveedores: **Busca no tiene internet** (responde con lo que sabe y lo avisa), y los ajustes
-propios de Claude (razonamiento adaptativo, modo rápido) no se aplican. El resultado depende del modelo: necesita
-que soporte llamadas a herramientas (*tool calling*).
-
-## Control del trabajo
-
-- **Cancelar**: el botón «Cancelar trabajo» de la web detiene al equipo; los archivos ya creados se conservan.
-- **Tope de gasto**: `EQUIPO_MAX_TOKENS=600000` detiene el trabajo al llegar a ese total de tokens.
-- Si el servidor se cierra a mitad de un trabajo, al arrancar de nuevo se marca como interrumpido (ya no se queda «trabajando» para siempre).
-- **Modo económico** para probar: `EQUIPO_ECONOMICO=true` usa Haiku, respuestas cortas, 1 búsqueda web, el jefe usa el mínimo de agentes (Revisa solo si hace falta), lecturas e informes recortados y un tope de 100K tokens por trabajo.
-- Pruebas (sin red ni clave): `pip install pytest httpx && pytest tests`
-
 ## Seguridad
 
 - Los agentes solo pueden leer y escribir dentro de la carpeta de su trabajo, y solo texto (.md, .html, .svg…).

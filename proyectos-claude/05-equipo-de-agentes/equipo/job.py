@@ -17,12 +17,6 @@ load_dotenv(ROOT.parent / ".env")  # .env general de proyectos-claude (p. ej. AN
 JOBS_DIR = Path(os.getenv("TRABAJOS", str(ROOT / "trabajos")))
 AGENTS = ["jefe", "busca", "escribe", "disena", "revisa"]
 ALLOWED_EXT = {".md", ".txt", ".html", ".svg", ".css", ".json", ".csv"}
-_ECO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
-MAX_TOKENS = int(os.getenv("EQUIPO_MAX_TOKENS", "100000" if _ECO else "0"))  # tope de tokens por trabajo (0 = sin tope)
-
-
-class Cancelado(Exception):
-    """El usuario canceló el trabajo o se superó el tope de tokens."""
 
 
 class Job:
@@ -32,8 +26,6 @@ class Job:
         self.files = self.dir / "archivos"
         self.files.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._stop = threading.Event()
-        self.stop_reason = ""
         self.data = {
             "id": self.id, "encargo": encargo, "estado": "trabajando", "creado": datetime.now().isoformat(timespec="seconds"),
             "fin": None, "resumen": None, "entregables": [], "error": None,
@@ -62,49 +54,9 @@ class Job:
             return []
         out = []
         for p in sorted(JOBS_DIR.glob("*/job.json"), reverse=True)[:50]:
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-                out.append({k: d[k] for k in ("id", "encargo", "estado", "creado")})
-            except (ValueError, KeyError, OSError):
-                continue  # un job.json dañado no debe tumbar la lista
+            d = json.loads(p.read_text(encoding="utf-8"))
+            out.append({k: d[k] for k in ("id", "encargo", "estado", "creado")})
         return out
-
-    @staticmethod
-    def recover_orphans() -> int:
-        """Al arrancar: los trabajos que seguían «trabajando» se quedaron a medias (el servidor se cerró)."""
-        n = 0
-        for p in JOBS_DIR.glob("*/job.json") if JOBS_DIR.exists() else []:
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-                if d.get("estado") != "trabajando":
-                    continue
-                d.update(estado="error", error="Interrumpido: el servidor se reinició mientras trabajaba.",
-                         fin=datetime.now().isoformat(timespec="seconds"))
-                for a in d["agentes"].values():
-                    a["estado"] = "libre"
-                files = p.parent / "archivos"
-                d["entregables"] = sorted(f.relative_to(files).as_posix() for f in files.rglob("*") if f.is_file())
-                tmp = p.with_suffix(".tmp")
-                tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-                tmp.replace(p)
-                n += 1
-            except (ValueError, KeyError, OSError):
-                continue
-        return n
-
-    # ---- cancelación y tope de tokens ----
-    def cancel(self, reason: str = "Cancelado por el usuario") -> None:
-        self.stop_reason = self.stop_reason or reason
-        self._stop.set()
-
-    def check_stop(self) -> None:
-        """Lánzalo entre pasos: corta el trabajo si lo han cancelado o se pasó del tope de tokens."""
-        if not self._stop.is_set() and MAX_TOKENS:
-            u = self.data["uso"]
-            if u["entrada"] + u["salida"] >= MAX_TOKENS:
-                self.cancel(f"Tope de {MAX_TOKENS // 1000}K tokens alcanzado (EQUIPO_MAX_TOKENS)")
-        if self._stop.is_set():
-            raise Cancelado(self.stop_reason)
 
     # ---- eventos ----
     def event(self, agent: str, kind: str, text: str) -> None:

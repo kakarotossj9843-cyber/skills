@@ -12,57 +12,23 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal, TypedDict
 
+import anthropic
 from anthropic import beta_tool
 
-from . import engine
-from .job import Cancelado, Job
+from .job import Job
 
-# Modo económico (EQUIPO_ECONOMICO=true): Haiku para todos, sin razonamiento extra, respuestas cortas y 1 búsqueda web.
-ECONOMICO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
-MAX_OUT = 8000 if ECONOMICO else 16000   # un diseño HTML no cabe en menos
-# Menos tokens: lo que un agente lee o devuelve entra en el contexto de TODAS las llamadas siguientes.
-MAX_READ = 6000 if ECONOMICO else 40000      # caracteres que devuelve leer_archivo
-MAX_RESULT = 600 if ECONOMICO else 4000      # caracteres del informe de cada subagente al jefe (el trabajo va en archivos)
-SUB_ITERS = 8 if ECONOMICO else 25
-ECO_SUB = ("\n\nMODO AHORRO: sé breve. Archivos concisos (lo justo para cumplir el encargo), sin repetir contenido, "
-           "no releas archivos innecesariamente y termina con un informe de máximo 3 líneas. Si creas HTML: CSS compacto, sin comentarios y sin repetir estilos.")
-ECO_JEFE = ("\n\nMODO AHORRO: usa el MÍNIMO de subagentes y de llamadas. Encargos cortos y concretos. Solo llama a `revisa` si el "
-            "encargo es importante o lo pide; no hagas rondas de correcciones. Entrega en cuanto tengas el resultado.")
+MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-opus-5-5")
+MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-opus-5-5")
 MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
-BOSS_ITERS = 6 if ECONOMICO else MAX_ROUNDS * 3
+client = anthropic.Anthropic()
 
-MODEL_JEFE = MODEL_SUB = ""
-COMMON: dict = {}
-
-
-def apply_settings() -> None:
-    """Calcula modelos y parámetros según el proveedor. Se llama al importar y cuando se cambia la clave desde la web."""
-    global MODEL_JEFE, MODEL_SUB, COMMON
-    if engine.PROVIDER == "openai":
-        default = os.getenv("EQUIPO_MODELO", "gpt-4o-mini")
-    else:
-        default = "claude-haiku-5-5" if ECONOMICO else "claude-opus-5-5"
-    MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", default)
-    MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", default)
-    COMMON = {} if engine.PROVIDER == "openai" else dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-    if engine.PROVIDER == "anthropic":
-        if not ECONOMICO:
-            COMMON["thinking"] = {"type": "adaptive"}
-        if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido, al doble de precio por token
-            COMMON["speed"] = "fast"
-
-
-apply_settings()
-
-
-def _effort(level: str) -> dict:
-    """Esfuerzo de razonamiento; en modo económico no se envía (menos tokens y menos riesgo de parámetros no soportados)."""
-    return {} if ECONOMICO or engine.PROVIDER == "openai" else {"output_config": {"effort": level}}
+COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default", thinking={"type": "adaptive"})
+if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
+    COMMON["speed"] = "fast"
 
 WEB_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 1 if ECONOMICO else 4},   # menos búsquedas = mucho menos espera
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 1 if ECONOMICO else 2,
-     "max_content_tokens": 3000 if ECONOMICO else 12000},
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 4},   # menos búsquedas = mucho menos espera
+    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 2, "max_content_tokens": 12000},
 ]
 
 SUBAGENTS = {
@@ -124,7 +90,7 @@ class Tarea(TypedDict):
     tarea: str
 
 
-def _file_tools(job: Job, can_write: bool, saved: list | None = None):
+def _file_tools(job: Job, can_write: bool):
     @beta_tool
     def listar_archivos() -> str:
         """Lista los archivos del trabajo."""
@@ -138,8 +104,7 @@ def _file_tools(job: Job, can_write: bool, saved: list | None = None):
             nombre: Nombre del archivo (ej. 'investigacion.md').
         """
         try:
-            t = job.read_file(nombre)
-            return t if len(t) <= MAX_READ else t[:MAX_READ] + f"\n[...recortado: el archivo tiene {len(t)} caracteres]"
+            return job.read_file(nombre)
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}. Archivos: {job.list_files()}"
 
@@ -152,10 +117,7 @@ def _file_tools(job: Job, can_write: bool, saved: list | None = None):
             contenido: Contenido completo del archivo.
         """
         try:
-            r = "Guardado: " + job.write_file(nombre, contenido)
-            if saved is not None:
-                saved.append(nombre)
-            return r
+            return "Guardado: " + job.write_file(nombre, contenido)
         except ValueError as e:
             return f"Error: {e}"
 
@@ -175,63 +137,31 @@ def _describe(block) -> str | None:
     return None
 
 
-def _rescatar(job: Job, key: str, texto: str) -> str | None:
-    """Si el agente dejó su trabajo en el chat, lo guarda como archivo (HTML/SVG si hay código, si no Markdown)."""
-    import re
-    texto = (texto or "").strip()
-    if len(texto) < 80:
-        return None
-    m = (re.search(r"```(?:html|svg)?\s*\n([\s\S]*?</(?:html|svg|div|body|style)>[\s\S]*?)```", texto, re.I)
-         or re.search(r"(<!doctype html[\s\S]*</html>|<svg[\s\S]*</svg>)", texto, re.I))
-    html = (m.group(1) if m and m.lastindex else m.group(0)).strip() if m else None
-    ext = (".svg" if html.lower().startswith("<svg") else ".html") if html else ".md"
-    base, n, nombre = ("resultado-" if html else "texto-") + key, 2, ("resultado-" if html else "texto-") + key + ext
-    while nombre in job.list_files():
-        nombre, n = f"{base}-{n}{ext}", n + 1
-    return job.write_file(nombre, html or texto)
-
-
 def run_subagent(job: Job, key: str, tarea: str) -> str:
     spec = SUBAGENTS[key]
     job.set_agent(key, "trabajando", tarea)
     job.event(key, "inicio", tarea)
     try:
-        saved: list = []
-        tools = _file_tools(job, can_write=key != "revisa", saved=saved)
-        system = spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}" + (ECO_SUB if ECONOMICO else "")
-        if spec["web"] and engine.PROVIDER != "anthropic":
-            system += ("\n\nIMPORTANTE: en este equipo NO tienes acceso a internet. Trabaja con lo que sabes, di claramente "
-                       "que no has podido consultar fuentes actuales y no inventes enlaces ni datos recientes.")
-        web = WEB_TOOLS if spec["web"] and engine.PROVIDER == "anthropic" else []
-        result = engine.get_loop()(
-            job, system=system, user=tarea, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=SUB_ITERS,
-            extra={**COMMON, **_effort(spec["effort"])}, describe=_describe,
-            on_action=lambda d: job.event(key, "accion", d))
-        if key != "revisa" and not saved:
-            # Muchos modelos escriben el trabajo en el chat en vez de guardarlo: se les insiste una vez y, si no, se guarda su texto.
-            job.event(key, "accion", "↻ No guardó ningún archivo: se le pide que lo guarde")
-            again = engine.get_loop()(
-                job, system=system, tools=tools, web=web, model=MODEL_SUB, max_tokens=MAX_OUT, max_iters=4,
-                user=tarea + "\n\nIMPORTANTE: tu intento anterior no guardó ningún archivo y el trabajo se perdió. Guárdalo AHORA con "
-                "guardar_archivo (contenido completo y compacto); no lo escribas en el chat.",
-                extra={**COMMON, **_effort(spec["effort"])}, describe=_describe, on_action=lambda d: job.event(key, "accion", d))
-            result = again or result
-        if key != "revisa" and not saved:
-            nombre = _rescatar(job, key, result)
-            if not nombre:
-                raise RuntimeError("No produjo ningún archivo. Prueba con otro modelo o con un encargo más corto.")
-            job.event(key, "accion", f"💾 {nombre} (guardado automáticamente a partir de su respuesta)")
-            result = f"Trabajo guardado en {nombre}. " + result[:200]
-        result = result or "Hecho."
+        tools = _file_tools(job, can_write=key != "revisa") + (WEB_TOOLS if spec["web"] else [])
+        runner = client.beta.messages.tool_runner(
+            **COMMON, model=MODEL_SUB, max_tokens=16000, output_config={"effort": spec["effort"]},
+            system=spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}",
+            tools=tools, messages=[{"role": "user", "content": tarea}], max_iterations=25,
+        )
+        last = None
+        for msg in runner:
+            last = msg
+            job.add_usage(msg.usage)
+            for b in msg.content:
+                d = _describe(b)
+                if d:
+                    job.event(key, "accion", d)
+        if last is None or last.stop_reason == "refusal":
+            raise RuntimeError("no pudo completar la tarea")
+        result = "\n".join(b.text for b in last.content if b.type == "text").strip() or "Hecho."
         job.event(key, "resultado", result)
         job.set_agent(key, "hecho")
-        if len(result) > MAX_RESULT:  # el jefe no necesita el informe entero: el trabajo está en los archivos
-            result = result[:MAX_RESULT] + " [...recortado; lee los archivos para ver el detalle]"
         return result
-    except Cancelado as e:
-        job.event(key, "error", str(e))
-        job.set_agent(key, "libre")
-        return f"CANCELADO: {e}"
     except Exception as e:  # noqa: BLE001
         job.event(key, "error", str(e))
         job.set_agent(key, "error")
@@ -251,20 +181,12 @@ def run_job(job: Job) -> None:
             tareas: Lista de {subagente, tarea}. La tarea debe ser autosuficiente: objetivo, contexto, formato y
                 nombres exactos de archivos a leer/crear.
         """
-        job.check_stop()
-        validas = [t for t in tareas if t.get("subagente") in SUBAGENTS]
-        avisos = [f"AVISO: subagente desconocido «{t.get('subagente')}» (usa busca, escribe, disena o revisa); tarea ignorada."
-                  for t in tareas if t.get("subagente") not in SUBAGENTS]
-        if len(validas) > 6:
-            avisos.append(f"AVISO: máximo 6 tareas por llamada; se ignoran {len(validas) - 6}. Pídelas en otra llamada.")
-        tareas = validas[:6]
-        if not tareas:
-            return "\n".join(avisos) or "No se indicó ninguna tarea."
+        tareas = [t for t in tareas if t["subagente"] in SUBAGENTS][:6]
         for t in tareas:
             job.event("jefe", "delega", f"→ {SUBAGENTS[t['subagente']]['nombre']}: {t['tarea']}")
-        with ThreadPoolExecutor(max_workers=1 if engine.PROVIDER == "openai" else 4) as pool:   # IAs gratuitas: de una en una (límite por minuto)
+        with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda t: run_subagent(job, t["subagente"], t["tarea"]), tareas))
-        return "\n\n".join(avisos + [f"## {SUBAGENTS[t['subagente']]['nombre']}\n{r}" for t, r in zip(tareas, results)])
+        return "\n\n".join(f"## {SUBAGENTS[t['subagente']]['nombre']}\n{r}" for t, r in zip(tareas, results))
 
     @beta_tool
     def entregar(resumen: str, archivos: list[str]) -> str:
@@ -282,20 +204,23 @@ def run_job(job: Job) -> None:
     job.set_agent("jefe", "trabajando", "Planificando el encargo")
     job.event("jefe", "inicio", job.data["encargo"])
     try:
-        engine.get_loop()(
-            job, system=JEFE_SYSTEM + (ECO_JEFE if ECONOMICO else ""), user=job.data["encargo"], tools=[delegar, entregar, *_file_tools(job, can_write=False)],
-            web=[], model=MODEL_JEFE, max_tokens=MAX_OUT, max_iters=BOSS_ITERS,
-            extra={**COMMON, **_effort("medium")}, describe=lambda b: None,
-            on_text=lambda t: job.event("jefe", "mensaje", t), done=lambda: bool(delivered))
+        runner = client.beta.messages.tool_runner(
+            **COMMON, model=MODEL_JEFE, max_tokens=16000, output_config={"effort": "medium"},
+            system=JEFE_SYSTEM, tools=[delegar, entregar, *_file_tools(job, can_write=False)],
+            messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS * 3,
+        )
+        for msg in runner:
+            job.add_usage(msg.usage)
+            text = "\n".join(b.text for b in msg.content if b.type == "text").strip()
+            if text:
+                job.event("jefe", "mensaje", text)
+            if delivered:
+                break
         job.set_agent("jefe", "hecho")
         if delivered:
             job.finish("hecho", delivered["resumen"], delivered["archivos"])
         else:
             job.finish("hecho", "El equipo terminó sin una entrega formal. Revisa los archivos generados.")
-    except Cancelado as e:
-        job.event("jefe", "error", str(e))
-        job.set_agent("jefe", "libre")
-        job.finish("cancelado", f"Trabajo detenido: {e}. Los archivos que ya se habían creado siguen disponibles.")
     except Exception as e:  # noqa: BLE001
         job.event("jefe", "error", str(e))
         job.set_agent("jefe", "error")
