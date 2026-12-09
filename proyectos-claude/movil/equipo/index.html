@@ -112,7 +112,6 @@
       <button class="chip" data-ex="Diseña un carrusel de Instagram de 6 diapositivas (HTML, formato 1080x1350 cada una) con 6 consejos para usar Claude en el trabajo, con textos cortos y potentes.">📱 Carrusel</button>
       <button class="primary" id="go">Encargar</button>
     </div>
-    <label style="display:block;margin-top:8px;font-size:12px;color:var(--muted)"><input type="checkbox" id="eco" checked> 💸 Modo ahorro: respuestas más cortas y menos pasos para gastar menos</label>
   </div>
 
   <div class="cols">
@@ -219,7 +218,6 @@ $('go').onclick = async () => {
   try { const r = await api('api/trabajos', { method:'POST', body: JSON.stringify({ encargo: t }) }); $('encargo').value = ''; await loadJobs(r.id); }
   catch (e) { Movil.toast('⚠️ ' + e.message); $('go').disabled = false; }
 };
-$('eco').checked = EquipoLocal.eco(); $('eco').onchange = () => EquipoLocal.setEco($('eco').checked);
 addEventListener('resize', () => drawLinks());
 drawLinks(); loadJobs(true);
 </script>
