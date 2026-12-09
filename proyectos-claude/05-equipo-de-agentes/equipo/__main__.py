@@ -1,4 +1,4 @@
-"""Usar el equipo desde la terminal:  python -m equipo "Crea una landing para mi curso de IA" """
+"""Usar el equipo desde la terminal:  python -m equipo "Crea una landing para mi curso de IA"   (añade --mini para ahorrar) """
 from __future__ import annotations
 
 import sys
@@ -12,10 +12,11 @@ NAMES = {"jefe": "👑 El jefe", "busca": "🔎 Busca", "escribe": "✍️ Escri
 
 
 def main() -> None:
-    encargo = " ".join(sys.argv[1:]).strip() or input("¿Qué necesitas? › ").strip()
+    args = [a for a in sys.argv[1:] if a != "--mini"]
+    encargo = " ".join(args).strip() or input("¿Qué necesitas? › ").strip()
     if not encargo:
         raise SystemExit("Escribe un encargo.")
-    job = Job(encargo)
+    job = Job(encargo, modo="mini" if "--mini" in sys.argv else "normal")
     t = threading.Thread(target=team.run_job, args=(job,))
     t.start()
     seen = 0

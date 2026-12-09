@@ -20,14 +20,14 @@ ALLOWED_EXT = {".md", ".txt", ".html", ".svg", ".css", ".json", ".csv"}
 
 
 class Job:
-    def __init__(self, encargo: str, job_id: str | None = None) -> None:
+    def __init__(self, encargo: str, job_id: str | None = None, modo: str = "normal") -> None:
         self.id = job_id or datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
         self.dir = JOBS_DIR / self.id
         self.files = self.dir / "archivos"
         self.files.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self.data = {
-            "id": self.id, "encargo": encargo, "estado": "trabajando", "creado": datetime.now().isoformat(timespec="seconds"),
+            "id": self.id, "encargo": encargo, "modo": modo, "estado": "trabajando", "creado": datetime.now().isoformat(timespec="seconds"),
             "fin": None, "resumen": None, "entregables": [], "error": None,
             "agentes": {a: {"estado": "libre", "tarea": "", "trabajos": 0} for a in AGENTS},
             "eventos": [], "uso": {"entrada": 0, "salida": 0, "por_agente": {}},

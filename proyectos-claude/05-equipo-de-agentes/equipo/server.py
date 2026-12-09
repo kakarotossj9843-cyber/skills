@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import secrets
 import threading
+from typing import Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -46,6 +47,7 @@ def index():
 
 class Encargo(BaseModel):
     encargo: str = Field(min_length=5, max_length=6000)
+    modo: Literal["normal", "mini"] = "normal"
 
 
 def _run(job: Job) -> None:
@@ -61,7 +63,7 @@ def create(e: Encargo):
     with _lock:
         if len(_active) >= MAX_ACTIVE:
             raise HTTPException(429, f"Ya hay {len(_active)} trabajos en marcha; espera a que terminen")
-        job = Job(e.encargo.strip())
+        job = Job(e.encargo.strip(), modo=e.modo)
         _active.add(job.id)
     threading.Thread(target=_run, args=(job,), daemon=True).start()
     return {"id": job.id}

@@ -35,6 +35,10 @@ Ideas de encargos:
 - «Landing para mi curso de 97 €: investiga la competencia, escribe los textos y diséñala.»
 - «Carrusel de Instagram de 6 diapositivas con consejos para usar Claude en el trabajo.»
 
+**⚡ Modo mini:** marca la casilla en la web (o `python -m equipo --mini "…"`) para encargos simples: solo
+trabajan Escribe y Diseña, sin investigación ni revisión y con menos vueltas. Cuesta bastante menos; úsalo
+cuando no necesites datos de internet ni segunda opinión.
+
 ## Seguridad
 
 - Los agentes solo pueden leer y escribir dentro de la carpeta de su trabajo, y solo texto (.md, .html, .svg…).

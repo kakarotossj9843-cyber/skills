@@ -128,6 +128,11 @@ Reglas:
 Responde en español, sin explicaciones extra."""
 
 
+MINI_AGENTS = ("escribe", "disena")  # modo mini: sin investigación ni revisión (encargos simples, ~30-40 % menos)
+MINI_NOTA = ("\n\nMODO MINI: solo tienes escribe y disena. No hay investigación ni revisión: haz el trabajo en UNA sola "
+             "llamada a `delegar` (tareas en paralelo si hay varias) y entrega enseguida con `entregar`.")
+
+
 class Tarea(TypedDict):
     subagente: Literal["busca", "escribe", "disena", "revisa"]
     tarea: str
@@ -217,6 +222,7 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
 def run_job(job: Job) -> None:
     """El jefe dirige al equipo hasta entregar."""
     delivered: dict = {}
+    mini = job.data.get("modo") == "mini"
 
     @beta_tool
     def delegar(tareas: list[Tarea]) -> str:
@@ -227,7 +233,9 @@ def run_job(job: Job) -> None:
             tareas: Lista de {subagente, tarea}. La tarea debe ser autosuficiente: objetivo, contexto, formato y
                 nombres exactos de archivos a leer/crear.
         """
-        tareas = [t for t in tareas if t["subagente"] in SUBAGENTS][:4]
+        tareas = [t for t in tareas if t["subagente"] in (MINI_AGENTS if mini else SUBAGENTS)][:4]
+        if not tareas:
+            return "Error: en modo mini solo puedes usar escribe y disena."
         for t in tareas:
             job.event("jefe", "delega", f"→ {SUBAGENTS[t['subagente']]['nombre']}: {t['tarea']}")
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -252,8 +260,8 @@ def run_job(job: Job) -> None:
     try:
         runner = client.beta.messages.tool_runner(
             **COMMON, model=MODEL_JEFE, max_tokens=1500, **_effort(MODEL_JEFE, "low"),
-            system=JEFE_SYSTEM, tools=[delegar, entregar],  # el jefe no lee archivos: no gasta contexto en ellos
-            messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS,
+            system=JEFE_SYSTEM + (MINI_NOTA if mini else ""), tools=[delegar, entregar],  # el jefe no lee archivos: no gasta contexto en ellos
+            messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=min(MAX_ROUNDS, 3) if mini else MAX_ROUNDS,
         )
         for msg in runner:
             job.add_usage(msg.usage, "jefe")
