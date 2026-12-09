@@ -262,7 +262,7 @@ def run_job(job: Job) -> None:
             return "\n".join(avisos) or "No se indicó ninguna tarea."
         for t in tareas:
             job.event("jefe", "delega", f"→ {SUBAGENTS[t['subagente']]['nombre']}: {t['tarea']}")
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=1 if engine.PROVIDER == "openai" else 4) as pool:   # IAs gratuitas: de una en una (límite por minuto)
             results = list(pool.map(lambda t: run_subagent(job, t["subagente"], t["tarea"]), tareas))
         return "\n\n".join(avisos + [f"## {SUBAGENTS[t['subagente']]['nombre']}\n{r}" for t, r in zip(tareas, results)])
 

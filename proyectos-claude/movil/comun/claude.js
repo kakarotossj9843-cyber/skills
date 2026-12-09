@@ -187,8 +187,8 @@
       const err = j.error ? (j.error.message || JSON.stringify(j.error)) : '';
       if (r.ok && !j.error) return fromOpenAI(j);
       // Límite por minuto de los planes gratis: esperar y reintentar (hasta 3 veces)
-      if ((r.status === 429 || r.status === 503) && attempt < 3) {
-        const wait = Math.min(60, +(r.headers.get('retry-after') || 0) || 8 * (attempt + 1));
+      if ((r.status === 429 || r.status === 503) && attempt < 6) {
+        const wait = Math.min(60, +(r.headers.get('retry-after') || 0) || 10 * (attempt + 1));
         await sleep(wait * 1000); continue;
       }
       throw new Error(friendlyError(r.status, err || r.statusText, P));

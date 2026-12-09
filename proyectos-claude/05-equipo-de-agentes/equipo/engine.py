@@ -32,7 +32,7 @@ def _anthropic_client():
 def _openai_client():
     from openai import OpenAI
     # Ollama y LM Studio no piden clave, pero el SDK exige una cualquiera.
-    return OpenAI(api_key=OPENAI_KEY or "sin-clave", base_url=BASE_URL, max_retries=3)
+    return OpenAI(api_key=OPENAI_KEY or "sin-clave", base_url=BASE_URL, max_retries=6)
 
 
 def loop_anthropic(job: Job, *, system: str, user: str, tools: list, web: list, model: str, max_tokens: int,

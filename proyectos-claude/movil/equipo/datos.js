@@ -23,11 +23,15 @@
     if (!CANCEL.has(j.id) && cfg.cap && j.uso.entrada + j.uso.salida >= cfg.cap) { CANCEL.add(j.id); j._razon = `Tope de ${cfg.cap / 1000}K tokens alcanzado (modo ahorro)`; }
     if (CANCEL.has(j.id)) throw new Cancelado(j._razon || 'Cancelado por el usuario');
   }
-  const save = () => {
+  let saveTimer = null;
+  const flush = () => {
+    clearTimeout(saveTimer); saveTimer = null;
     const ids = Object.keys(JOBS).sort().reverse();
-    for (const id of ids.slice(15)) delete JOBS[id];      // guarda los 15 últimos
+    for (const id of ids.slice(8)) delete JOBS[id];       // guarda los 8 últimos (el almacenamiento del móvil es limitado)
     Store.save('equipo-trabajos', JOBS);
   };
+  const save = () => { if (!saveTimer) saveTimer = setTimeout(flush, 400); };   // agrupa escrituras: antes se reescribía todo en cada evento
+  addEventListener('pagehide', flush);
   // Trabajos que quedaron a medias al cerrar la app
   for (const j of Object.values(JOBS)) if (j.estado === 'trabajando') {
     j.estado = 'error'; j.error = 'Se interrumpió (se cerró la app mientras trabajaba)';
@@ -89,14 +93,18 @@ Cómo trabajas:
     if (canWrite) {
       tools.push({ name: 'guardar_archivo', description: 'Crea o reemplaza un archivo del trabajo (.md, .html, .svg, .txt, .json, .csv, .css).',
         input_schema: { type: 'object', properties: { nombre: { type: 'string' }, contenido: { type: 'string' } }, required: ['nombre', 'contenido'] } });
-      handlers.guardar_archivo = (i) => { const n = checkName(i.nombre); j.archivos[n] = String(i.contenido); save(); return 'Guardado: ' + n; };
+      handlers.guardar_archivo = (i) => {
+        const nombre = i.nombre ?? i.name ?? i.archivo ?? i.filename ?? i.file, cont = i.contenido ?? i.content ?? i.texto ?? i.html ?? i.text ?? i.code;
+        if (typeof cont !== 'string' || !cont.trim()) throw new Error('Falta el parámetro «contenido» (texto completo del archivo). Llama de nuevo a guardar_archivo con nombre y contenido.');
+        const n = checkName(nombre); j.archivos[n] = cont; save(); return 'Guardado: ' + n;
+      };
     }
     return { tools, handlers };
   }
   function describe(b) {
     const i = b.input || {};
     if (b.type === 'server_tool_use') return b.name === 'web_search' ? '🔎 ' + (i.query || '') : '🌐 ' + (i.url || '');
-    if (b.type === 'tool_use' && b.name === 'guardar_archivo') return '💾 ' + i.nombre;
+    if (b.type === 'tool_use' && b.name === 'guardar_archivo') return '💾 ' + (i.nombre ?? i.name ?? i.archivo ?? i.filename ?? i.file ?? '(sin nombre)');
     if (b.type === 'tool_use' && b.name === 'leer_archivo') return '📖 ' + i.nombre;
     return null;
   }
@@ -170,7 +178,9 @@ Cómo trabajas:
         const tareas = validas.slice(0, 6);
         if (!tareas.length) return avisos.join('\n') || 'No se indicó ninguna tarea.';
         tareas.forEach((t) => ev(j, 'jefe', 'delega', `→ ${SUB[t.subagente].nombre}: ${t.tarea}`));
-        const res = await Promise.all(tareas.map((t) => runSub(j, t.subagente, t.tarea, cfg)));
+        let res;
+        if (Claude.isFree()) { res = []; for (const t of tareas) res.push(await runSub(j, t.subagente, t.tarea, cfg)); }   // IAs gratuitas: de una en una, o se pasan del límite por minuto
+        else res = await Promise.all(tareas.map((t) => runSub(j, t.subagente, t.tarea, cfg)));
         return avisos.concat(tareas.map((t, k) => `## ${SUB[t.subagente].nombre}\n${res[k]}`)).join('\n\n');
       },
       entregar: (i) => {
@@ -197,7 +207,7 @@ Cómo trabajas:
       Object.assign(j, { estado: 'error', error: e.message, fin: new Date().toISOString(), entregables: Object.keys(j.archivos).sort() });
     } finally {
       for (const a of Object.values(j.agentes)) if (a.estado === 'trabajando') a.estado = 'libre';
-      save(); active.delete(j.id); CANCEL.delete(j.id); delete j._razon;
+      flush(); active.delete(j.id); CANCEL.delete(j.id); delete j._razon;
     }
   }
 
