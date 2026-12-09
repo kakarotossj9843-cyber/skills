@@ -19,10 +19,6 @@ from .job import Cancelado, Job
 
 # Modo económico (EQUIPO_ECONOMICO=true): Haiku para todos, sin razonamiento extra, respuestas cortas y 1 búsqueda web.
 ECONOMICO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
-_DEF_MODEL = os.getenv("EQUIPO_MODELO", "gpt-4o-mini") if engine.PROVIDER == "openai" else (
-    "claude-haiku-5-5" if ECONOMICO else "claude-opus-5-5")
-MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", _DEF_MODEL)
-MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", _DEF_MODEL)
 MAX_OUT = 4000 if ECONOMICO else 16000
 # Menos tokens: lo que un agente lee o devuelve entra en el contexto de TODAS las llamadas siguientes.
 MAX_READ = 6000 if ECONOMICO else 40000      # caracteres que devuelve leer_archivo
@@ -35,17 +31,33 @@ ECO_JEFE = ("\n\nMODO AHORRO: usa el MÍNIMO de subagentes y de llamadas. Encarg
 MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
 BOSS_ITERS = 6 if ECONOMICO else MAX_ROUNDS * 3
 
-COMMON = {} if engine.PROVIDER == "openai" else dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-if not ECONOMICO and engine.PROVIDER == "anthropic":
-    COMMON["thinking"] = {"type": "adaptive"}
+MODEL_JEFE = MODEL_SUB = ""
+COMMON: dict = {}
+
+
+def apply_settings() -> None:
+    """Calcula modelos y parámetros según el proveedor. Se llama al importar y cuando se cambia la clave desde la web."""
+    global MODEL_JEFE, MODEL_SUB, COMMON
+    if engine.PROVIDER == "openai":
+        default = os.getenv("EQUIPO_MODELO", "gpt-4o-mini")
+    else:
+        default = "claude-haiku-5-5" if ECONOMICO else "claude-opus-5-5"
+    MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", default)
+    MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", default)
+    COMMON = {} if engine.PROVIDER == "openai" else dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    if engine.PROVIDER == "anthropic":
+        if not ECONOMICO:
+            COMMON["thinking"] = {"type": "adaptive"}
+        if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido, al doble de precio por token
+            COMMON["speed"] = "fast"
+
+
+apply_settings()
 
 
 def _effort(level: str) -> dict:
     """Esfuerzo de razonamiento; en modo económico no se envía (menos tokens y menos riesgo de parámetros no soportados)."""
     return {} if ECONOMICO or engine.PROVIDER == "openai" else {"output_config": {"effort": level}}
-
-if engine.PROVIDER == "anthropic" and os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
-    COMMON["speed"] = "fast"
 
 WEB_TOOLS = [
     {"type": "web_search_20260209", "name": "web_search", "max_uses": 1 if ECONOMICO else 4},   # menos búsquedas = mucho menos espera

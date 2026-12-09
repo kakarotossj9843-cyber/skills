@@ -15,25 +15,14 @@ if [ ! -f .instalado ]; then
   touch .instalado
 fi
 
+# La clave se pega en la web (aviso naranja). Aquí solo se activa el modo económico, para probar gastando poco.
 if [ ! -f .env ]; then
-  echo
-  echo "¿Qué clave vas a usar?"
-  echo "  1) Anthropic (Claude)"
-  echo "  2) Otra (Gemini, Groq, OpenRouter, OpenAI…)"
-  read -r -p "Elige 1 o 2: " op
-  read -r -s -p "Pega tu clave (no se verá al escribir): " clave; echo
-  if [ "$op" = "2" ]; then
-    read -r -p "Dirección (EQUIPO_BASE_URL), ej. https://api.groq.com/openai/v1: " url
-    read -r -p "Modelo (EQUIPO_MODELO), ej. llama-3.3-70b-versatile: " modelo
-    printf 'EQUIPO_PROVIDER=openai\nEQUIPO_API_KEY=%s\nEQUIPO_BASE_URL=%s\nEQUIPO_MODELO=%s\n' "$clave" "$url" "$modelo" > .env
-  else
-    printf 'ANTHROPIC_API_KEY=%s\n' "$clave" > .env
-  fi
-  printf 'EQUIPO_ECONOMICO=true\n' >> .env     # modo económico para probar; bórralo del .env si no lo quieres
+  printf 'EQUIPO_ECONOMICO=true\n' > .env
   chmod 600 .env
 fi
 
 echo
 echo "✅ Listo. Abre en el navegador del móvil:  http://localhost:8004"
+echo "   Ahí pegarás tu clave de API en el aviso naranja."
 echo "   (Ctrl+C para parar)"
 exec python -m uvicorn equipo.server:app --host 127.0.0.1 --port 8004

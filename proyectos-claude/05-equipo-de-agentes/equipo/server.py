@@ -66,10 +66,29 @@ def estado():
     return {"proveedor": engine.PROVIDER, "clave": engine.has_key()}
 
 
+class Clave(BaseModel):
+    proveedor: str
+    clave: str = Field(max_length=400)
+    base_url: str = Field(default="", max_length=300)
+    modelo: str = Field(default="", max_length=100)
+    guardar: bool = True
+
+
+@app.post("/api/clave")
+def set_key(c: Clave):
+    """Pone la clave desde la web. Nunca se devuelve ni se registra."""
+    try:
+        engine.configure(c.proveedor, c.clave, c.base_url, c.modelo, c.guardar)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    team.apply_settings()
+    return {"proveedor": engine.PROVIDER, "clave": engine.has_key()}
+
+
 @app.post("/api/trabajos")
 def create(e: Encargo):
     if not engine.has_key():
-        raise HTTPException(400, "Falta la clave de API: ponla en el archivo .env y reinicia el servidor (mira el aviso naranja de la web)")
+        raise HTTPException(400, "Falta la clave de API: pégala en el aviso naranja de la web")
     with _lock:
         if len(_active) >= MAX_ACTIVE:
             raise HTTPException(429, f"Ya hay {len(_active)} trabajos en marcha; espera a que terminen")

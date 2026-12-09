@@ -185,3 +185,31 @@ def test_modo_economico_configura_ahorro(monkeypatch):
     monkeypatch.delenv("EQUIPO_ECONOMICO")
     for m in (engine, job, team):
         importlib.reload(m)
+
+
+def test_clave_desde_la_web(mods, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from equipo import engine
+    job, team, server = mods
+    monkeypatch.setattr(job, "ROOT", tmp_path)  # el .env de prueba NO toca el del proyecto
+    for k in ("EQUIPO_PROVIDER", "EQUIPO_BASE_URL", "EQUIPO_MODELO", "EQUIPO_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(k, "x")      # así monkeypatch los restaura al terminar (configure() escribe en os.environ)
+        monkeypatch.delenv(k)
+    monkeypatch.setattr(engine, "PROVIDER", "anthropic")
+    monkeypatch.setattr(engine, "OPENAI_KEY", "")
+    monkeypatch.setattr(engine, "BASE_URL", None)
+    with TestClient(server.app) as c:
+        assert c.get("/api/estado").json()["clave"] is False
+        # claves malas (inyección en el .env, vacías, URL rara) se rechazan
+        for body in ({"proveedor": "anthropic", "clave": "abc\nMALO=1xx"}, {"proveedor": "anthropic", "clave": "corta"},
+                     {"proveedor": "openai", "clave": "k" * 12, "base_url": "ftp://x", "modelo": "m"},
+                     {"proveedor": "openai", "clave": "k" * 12, "modelo": ""}, {"proveedor": "otro", "clave": "k" * 12}):
+            assert c.post("/api/clave", json=body).status_code == 400
+        r = c.post("/api/clave", json={"proveedor": "openai", "clave": "gsk_1234567890", "base_url": "https://api.groq.com/openai/v1",
+                                       "modelo": "llama-3.3-70b-versatile"})
+        assert r.json() == {"proveedor": "openai", "clave": True} and "gsk_" not in r.text
+        assert team.MODEL_JEFE == "llama-3.3-70b-versatile"
+        env = (job.ROOT / ".env").read_text()
+        assert "EQUIPO_API_KEY=gsk_1234567890" in env and "EQUIPO_PROVIDER=openai" in env
+        assert oct((job.ROOT / ".env").stat().st_mode)[-3:] == "600"
+        assert c.get("/api/estado").json()["clave"] is True

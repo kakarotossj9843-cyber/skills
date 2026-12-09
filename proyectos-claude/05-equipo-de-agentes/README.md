@@ -44,8 +44,7 @@ cd skills/proyectos-claude/05-equipo-de-agentes
 bash termux.sh
 ```
 
-El script instala todo, te pide la clave una sola vez (queda en `.env`, solo en tu móvil) y arranca el servidor.
-Luego abre `http://localhost:8004` en el navegador del móvil. La primera instalación compila librerías y puede
+El script instala todo y arranca el servidor. Luego abre `http://localhost:8004` en el navegador del móvil: la web te pide la clave en un aviso naranja (se guarda solo en tu móvil, en `.env`). La primera instalación compila librerías y puede
 tardar bastante (con buena batería y wifi). No está probado en todos los modelos de móvil.
 
 ## Otros proveedores (no solo Anthropic)
