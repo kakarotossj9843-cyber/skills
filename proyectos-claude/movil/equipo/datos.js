@@ -14,9 +14,9 @@
   const WEB_ECO = [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 },
                    { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 1, max_content_tokens: 3000 }];
   const cfgNow = () => eco()
-    ? { eco: true, maxOut: 4000, maxRead: 6000, maxResult: 600, subTurns: 8, bossTurns: 6, effort: 'low', cap: 100000, web: WEB_ECO }
+    ? { eco: true, maxOut: 8000, maxRead: 6000, maxResult: 600, subTurns: 8, bossTurns: 6, effort: 'low', cap: 100000, web: WEB_ECO }
     : { eco: false, maxOut: 16000, maxRead: 40000, maxResult: 4000, subTurns: 20, bossTurns: 18, effort: null, cap: 0, web: Claude.WEB_TOOLS };
-  const ECO_SUB = '\n\nMODO AHORRO: sé breve. Archivos concisos (lo justo para cumplir el encargo), sin repetir contenido, no releas archivos innecesariamente y termina con un informe de máximo 3 líneas.';
+  const ECO_SUB = '\n\nMODO AHORRO: sé breve. Archivos concisos (lo justo para cumplir el encargo), sin repetir contenido, no releas archivos innecesariamente y termina con un informe de máximo 3 líneas. Si creas HTML: CSS compacto, sin comentarios y sin repetir estilos.';
   const ECO_JEFE = '\n\nMODO AHORRO: usa el MÍNIMO de subagentes y de llamadas. Encargos cortos y concretos. Solo llama a `revisa` si el encargo es importante o lo pide; no hagas rondas de correcciones. Entrega en cuanto tengas el resultado.';
   /** Se llama entre pasos: corta el trabajo si lo han cancelado o se pasó del tope de tokens. */
   function check(j, cfg) {

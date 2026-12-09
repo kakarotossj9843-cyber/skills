@@ -181,7 +181,7 @@ def test_modo_economico_configura_ahorro(monkeypatch):
     from equipo import engine, job, team
     for m in (engine, job, team):
         importlib.reload(m)
-    assert team.SUB_ITERS == 8 and team.MAX_RESULT == 600 and team.MAX_OUT == 4000 and job.MAX_TOKENS == 100000
+    assert team.SUB_ITERS == 8 and team.MAX_RESULT == 600 and team.MAX_OUT == 8000 and job.MAX_TOKENS == 100000
     monkeypatch.delenv("EQUIPO_ECONOMICO")
     for m in (engine, job, team):
         importlib.reload(m)
@@ -213,3 +213,26 @@ def test_clave_desde_la_web(mods, monkeypatch, tmp_path):
         assert "EQUIPO_API_KEY=gsk_1234567890" in env and "EQUIPO_PROVIDER=openai" in env
         assert oct((job.ROOT / ".env").stat().st_mode)[-3:] == "600"
         assert c.get("/api/estado").json()["clave"] is True
+
+
+def test_respuesta_cortada_se_reintenta(mods, monkeypatch):
+    """Si el modelo se queda sin espacio a mitad de un archivo, se le pide una versión más corta (no se pierde en silencio)."""
+    from types import SimpleNamespace as N
+    job, team, _ = mods
+    from equipo import engine
+    state = {"n": 0}
+
+    def create(model, messages, tools=None, max_tokens=None):
+        state["n"] += 1
+        if state["n"] == 1:
+            return N(choices=[N(message=_Msg("<div>cortado"), finish_reason="length")], usage=None)
+        if state["n"] == 2:
+            assert "se cortó" in messages[-1]["content"]
+            return N(choices=[N(message=_Msg(None, [_call(2, "guardar_archivo", {"nombre": "a.html", "contenido": "<h1>ok</h1>"})]), finish_reason="tool_calls")], usage=None)
+        return N(choices=[N(message=_Msg("listo"), finish_reason="stop")], usage=None)
+
+    monkeypatch.setattr(engine, "PROVIDER", "openai")
+    monkeypatch.setattr(engine, "_openai_client", lambda: N(chat=N(completions=N(create=create))))
+    j = job.Job("diseña algo grande")
+    assert team.run_subagent(j, "disena", "haz a.html") == "listo"
+    assert (j.files / "a.html").read_text() == "<h1>ok</h1>"

@@ -19,13 +19,13 @@ from .job import Cancelado, Job
 
 # Modo económico (EQUIPO_ECONOMICO=true): Haiku para todos, sin razonamiento extra, respuestas cortas y 1 búsqueda web.
 ECONOMICO = os.getenv("EQUIPO_ECONOMICO", "false").strip().lower() == "true"
-MAX_OUT = 4000 if ECONOMICO else 16000
+MAX_OUT = 8000 if ECONOMICO else 16000   # un diseño HTML no cabe en menos
 # Menos tokens: lo que un agente lee o devuelve entra en el contexto de TODAS las llamadas siguientes.
 MAX_READ = 6000 if ECONOMICO else 40000      # caracteres que devuelve leer_archivo
 MAX_RESULT = 600 if ECONOMICO else 4000      # caracteres del informe de cada subagente al jefe (el trabajo va en archivos)
 SUB_ITERS = 8 if ECONOMICO else 25
 ECO_SUB = ("\n\nMODO AHORRO: sé breve. Archivos concisos (lo justo para cumplir el encargo), sin repetir contenido, "
-           "no releas archivos innecesariamente y termina con un informe de máximo 3 líneas.")
+           "no releas archivos innecesariamente y termina con un informe de máximo 3 líneas. Si creas HTML: CSS compacto, sin comentarios y sin repetir estilos.")
 ECO_JEFE = ("\n\nMODO AHORRO: usa el MÍNIMO de subagentes y de llamadas. Encargos cortos y concretos. Solo llama a `revisa` si el "
             "encargo es importante o lo pide; no hagas rondas de correcciones. Entrega en cuanto tengas el resultado.")
 MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))

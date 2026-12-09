@@ -80,6 +80,12 @@ def loop_openai(job: Job, *, system: str, user: str, tools: list, web: list, mod
         if on_text and text:
             on_text(text)
         calls = m.tool_calls or []
+        if getattr(r.choices[0], "finish_reason", None) == "length":   # la respuesta se cortó: lo último (p. ej. un archivo grande) está incompleto
+            msgs.append({"role": "assistant", "content": m.content or ""})
+            msgs.append({"role": "user", "content": "Tu respuesta se cortó por ser demasiado larga y NO se guardó nada. "
+                         "Hazlo de nuevo mucho más compacto (menos texto, CSS mínimo, sin comentarios) y guárdalo con la herramienta."})
+            job.check_stop()
+            continue
         if not calls:
             return text
         msgs.append({"role": "assistant", "content": m.content or "",
