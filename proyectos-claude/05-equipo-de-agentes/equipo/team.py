@@ -15,6 +15,7 @@ from typing import Literal, TypedDict
 import anthropic
 from anthropic import beta_tool
 
+from . import web
 from .job import Job
 
 # Versión ligera: cada agente usa el modelo más barato que sirve para su trabajo (se pueden cambiar por .env).
@@ -36,10 +37,40 @@ COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
 if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido, al doble de precio por token
     COMMON["speed"] = "fast"
 
-WEB_TOOLS = [
+# EQUIPO_BUSQUEDA=propia (por defecto): DuckDuckGo + páginas limpiadas a texto corto + caché en disco (casi gratis).
+# EQUIPO_BUSQUEDA=claude: herramientas de búsqueda web de Anthropic (más fiables, pero más tokens).
+BUSQUEDA = os.getenv("EQUIPO_BUSQUEDA", "propia").strip().lower()
+CLAUDE_WEB_TOOLS = [
     {"type": "web_search_20260209", "name": "web_search", "max_uses": 3},
     {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 1, "max_content_tokens": 4000},
 ]
+
+
+def _web_tools(job: Job) -> list:
+    if BUSQUEDA == "claude":
+        return CLAUDE_WEB_TOOLS
+
+    @beta_tool
+    def buscar_web(consulta: str) -> str:
+        """Busca en internet y devuelve hasta 5 resultados (título, enlace, extracto). Usa 1-3 consultas como máximo.
+
+        Args:
+            consulta: Lo que quieres buscar.
+        """
+        job.event("busca", "accion", "🔎 " + consulta)
+        return web.buscar(consulta)
+
+    @beta_tool
+    def leer_web(url: str) -> str:
+        """Lee el texto útil (recortado) de una página. Úsalo solo si los extractos de la búsqueda no bastan.
+
+        Args:
+            url: Enlace completo de la página.
+        """
+        job.event("busca", "accion", "🌐 " + url)
+        return web.leer(url)
+
+    return [buscar_web, leer_web]
 
 
 class BudgetExceeded(RuntimeError):
@@ -156,7 +187,7 @@ def run_subagent(job: Job, key: str, tarea: str) -> str:
     job.event(key, "inicio", tarea)
     try:
         _check_budget(job)
-        tools = _file_tools(job, can_write=key != "revisa") + (WEB_TOOLS if spec["web"] else [])
+        tools = _file_tools(job, can_write=key != "revisa") + (_web_tools(job) if spec["web"] else [])
         runner = client.beta.messages.tool_runner(
             **COMMON, model=model, max_tokens=spec["max_tokens"], **_effort(model, spec["effort"]),
             system=spec["system"] + f"\n\nEncargo original: {job.data['encargo'][:1500]}",

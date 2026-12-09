@@ -43,6 +43,10 @@ Ideas de encargos:
   el jefe, Escribe y Diseña), sin razonamiento extendido, con límites de salida por agente, el jefe sin leer
   archivos y los subagentes devolviéndole solo un resumen corto (el contenido va en los archivos). Hay un tope de
   tokens por trabajo (`EQUIPO_MAX_TOKENS`, 120 000 por defecto) y la web/`job.json` muestran el gasto por agente.
+  La búsqueda web es propia (`equipo/web.py`): consulta DuckDuckGo, descarga las páginas, las reduce a unos
+  2 500 caracteres de texto útil y guarda el resultado en `cache/web.json` durante 7 días, así que repetir un tema
+  no vuelve a gastar. Solo accede a webs públicas (bloquea direcciones locales/privadas). Si prefieres las
+  herramientas de búsqueda de Anthropic, pon `EQUIPO_BUSQUEDA=claude`. Pruebas: `python -m unittest discover -s tests`.
   Para más calidad, pon `claude-opus-5-5` en los modelos que quieras (ver `.env.example`).
 
 ## ¿Y sin servidor propio?
