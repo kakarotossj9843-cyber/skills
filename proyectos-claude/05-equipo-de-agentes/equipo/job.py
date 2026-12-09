@@ -30,7 +30,7 @@ class Job:
             "id": self.id, "encargo": encargo, "estado": "trabajando", "creado": datetime.now().isoformat(timespec="seconds"),
             "fin": None, "resumen": None, "entregables": [], "error": None,
             "agentes": {a: {"estado": "libre", "tarea": "", "trabajos": 0} for a in AGENTS},
-            "eventos": [], "uso": {"entrada": 0, "salida": 0},
+            "eventos": [], "uso": {"entrada": 0, "salida": 0, "por_agente": {}},
         }
         self.save()
 
@@ -74,12 +74,19 @@ class Job:
                 a["trabajos"] += 1
             self.save()
 
-    def add_usage(self, usage) -> None:
+    def add_usage(self, usage, agent: str = "") -> None:
         if usage is None:
             return
         with self._lock:
-            self.data["uso"]["entrada"] += (usage.input_tokens or 0) + (getattr(usage, "cache_read_input_tokens", 0) or 0)
-            self.data["uso"]["salida"] += usage.output_tokens or 0
+            u = self.data["uso"]
+            tin = (usage.input_tokens or 0) + (getattr(usage, "cache_read_input_tokens", 0) or 0)
+            tout = usage.output_tokens or 0
+            u["entrada"] += tin
+            u["salida"] += tout
+            if agent:
+                a = u.setdefault("por_agente", {}).setdefault(agent, {"entrada": 0, "salida": 0})
+                a["entrada"] += tin
+                a["salida"] += tout
 
     def finish(self, estado: str, resumen: str | None = None, entregables: list[str] | None = None, error: str | None = None) -> None:
         with self._lock:

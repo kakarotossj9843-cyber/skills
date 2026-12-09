@@ -39,8 +39,11 @@ Ideas de encargos:
 
 - Los agentes solo pueden leer y escribir dentro de la carpeta de su trabajo, y solo texto (.md, .html, .svg…).
 - Las piezas HTML que crean se muestran aisladas (sin JavaScript ni acceso a la aplicación).
-- Un trabajo completo usa bastantes tokens (varios agentes con Claude Opus 5.5): mira el contador de la web.
-  Para abaratar, pon `EQUIPO_MODELO_SUBAGENTES=claude-sonnet-5-5`.
+- **Modo ahorro (v2):** cada agente usa el modelo más barato que le sirve (Haiku para Busca y Revisa, Sonnet para
+  el jefe, Escribe y Diseña), sin razonamiento extendido, con límites de salida por agente, el jefe sin leer
+  archivos y los subagentes devolviéndole solo un resumen corto (el contenido va en los archivos). Hay un tope de
+  tokens por trabajo (`EQUIPO_MAX_TOKENS`, 120 000 por defecto) y la web/`job.json` muestran el gasto por agente.
+  Para más calidad, pon `claude-opus-5-5` en los modelos que quieras (ver `.env.example`).
 
 ## ¿Y sin servidor propio?
 

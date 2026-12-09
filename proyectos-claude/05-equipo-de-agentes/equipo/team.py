@@ -17,72 +17,84 @@ from anthropic import beta_tool
 
 from .job import Job
 
-MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-opus-5-5")
-MODEL_SUB = os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-opus-5-5")
-MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "6"))
+# Versión ligera: cada agente usa el modelo más barato que sirve para su trabajo (se pueden cambiar por .env).
+MODEL_JEFE = os.getenv("EQUIPO_MODELO_JEFE", "claude-sonnet-5-5")
+MODELS = {
+    "busca": os.getenv("EQUIPO_MODELO_BUSCA", "claude-haiku-5-5"),
+    "escribe": os.getenv("EQUIPO_MODELO_ESCRIBE", os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-sonnet-5-5")),
+    "disena": os.getenv("EQUIPO_MODELO_DISENA", os.getenv("EQUIPO_MODELO_SUBAGENTES", "claude-sonnet-5-5")),
+    "revisa": os.getenv("EQUIPO_MODELO_REVISA", "claude-haiku-5-5"),
+}
+MAX_ROUNDS = int(os.getenv("EQUIPO_MAX_RONDAS", "4"))          # vueltas máximas del jefe
+TOKEN_BUDGET = int(os.getenv("EQUIPO_MAX_TOKENS", "120000"))   # tope por trabajo (entrada + salida); 0 = sin tope
+RESULT_CHARS = 700    # lo que el jefe recibe de cada subagente (el contenido va en los archivos, no en el chat)
+FILE_CHARS = 20000    # máximo que un agente lee de un archivo de una vez
 client = anthropic.Anthropic()
 
-COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default", thinking={"type": "adaptive"})
-if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido escribiendo, al doble de precio por token
+# Sin «thinking»: razonar en voz alta cuesta tokens de salida y estas tareas no lo necesitan.
+COMMON = dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+if os.getenv("MODO_RAPIDO", "false").strip().lower() == "true":  # «fast mode»: hasta 2,5x más rápido, al doble de precio por token
     COMMON["speed"] = "fast"
 
 WEB_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 4},   # menos búsquedas = mucho menos espera
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 2, "max_content_tokens": 12000},
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 3},
+    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 1, "max_content_tokens": 4000},
 ]
 
+
+class BudgetExceeded(RuntimeError):
+    pass
+
+
+def _check_budget(job: Job) -> None:
+    u = job.data["uso"]
+    if TOKEN_BUDGET and u["entrada"] + u["salida"] > TOKEN_BUDGET:
+        raise BudgetExceeded(f"Tope de {TOKEN_BUDGET:,} tokens alcanzado (EQUIPO_MAX_TOKENS)")
+
+
+def _effort(model: str, level: str) -> dict:
+    """«effort» solo en modelos que lo admiten (Haiku no)."""
+    return {} if "haiku" in model else {"output_config": {"effort": level}}
+
+
+_FIN = " Responde al terminar en máximo 3 líneas: archivo creado y qué contiene. Nada de relleno."
 SUBAGENTS = {
     "busca": {
-        "nombre": "Busca", "effort": "low", "web": True,
-        "system": ("Eres «Busca», el investigador del equipo. Buscas en internet información actual y fiable, contrastas "
-                   "fuentes y nunca inventas. Guarda tu investigación en un archivo .md (con enlaces a las fuentes) con "
-                   "guardar_archivo y termina con un resumen de 3-6 líneas de lo más importante y el nombre del archivo. "
-                   "Ve al grano: como mucho 3 búsquedas, y lee una página solo si los resultados no bastan."),
+        "nombre": "Busca", "effort": "low", "web": True, "max_tokens": 2500,
+        "system": ("Eres «Busca», investigador. Busca info actual y fiable, contrasta fuentes, no inventes. "
+                   "Máx. 3 búsquedas; lee una web solo si hace falta. Guarda una nota .md breve (datos clave + enlaces, "
+                   "sin copiar textos largos) con guardar_archivo." + _FIN),
     },
     "escribe": {
-        "nombre": "Escribe", "effort": "medium", "web": False,
-        "system": ("Eres «Escribe», el redactor del equipo. Escribes textos claros, persuasivos y sin relleno, en el idioma "
-                   "y tono que pida el encargo. Lee primero los archivos que te indiquen (investigación, borradores, "
-                   "correcciones). Guarda tu trabajo con guardar_archivo (.md) y termina diciendo qué archivo has creado "
-                   "y en 2-3 líneas qué contiene."),
+        "nombre": "Escribe", "effort": "low", "web": False, "max_tokens": 4000,
+        "system": ("Eres «Escribe», redactor. Textos claros y persuasivos, sin relleno, en el idioma y tono del encargo. "
+                   "Lee solo los archivos indicados. Guarda en .md con guardar_archivo, una sola vez." + _FIN),
     },
     "disena": {
-        "nombre": "Diseña", "effort": "medium", "web": False,
-        "system": ("Eres «Diseña», el diseñador del equipo. Creas piezas visuales como archivos HTML autocontenidos "
-                   "(CSS en <style>, sin JavaScript externo, sin imágenes externas: usa SVG inline, degradados y "
-                   "tipografía del sistema). Diseño moderno, con jerarquía clara, buen contraste y que se vea bien en "
-                   "móvil. Lee los textos que te indiquen y úsalos tal cual (no inventes otros). Guarda con "
-                   "guardar_archivo (.html o .svg) y termina diciendo qué archivo has creado."),
+        "nombre": "Diseña", "effort": "low", "web": False, "max_tokens": 7000,
+        "system": ("Eres «Diseña», diseñador. Crea UN archivo HTML autocontenido (CSS en <style>, sin JS, sin imágenes "
+                   "externas: SVG inline y degradados). Moderno, buen contraste, responsive. CSS compacto, sin comentarios "
+                   "ni repeticiones. Usa los textos indicados tal cual. Guarda con guardar_archivo una sola vez." + _FIN),
     },
     "revisa": {
-        "nombre": "Revisa", "effort": "low", "web": False,
-        "system": ("Eres «Revisa», el control de calidad del equipo. Lees los archivos que te indiquen y los compruebas "
-                   "contra el encargo original: errores, datos sin fuente, faltas de ortografía, tono, claridad, que el "
-                   "diseño use los textos correctos y sea legible. Responde SIEMPRE empezando por «VEREDICTO: APROBADO» o "
-                   "«VEREDICTO: CAMBIOS», seguido de una lista corta y concreta de cambios necesarios (archivo y qué "
-                   "cambiar). Sé exigente pero justo: no pidas cambios cosméticos menores."),
+        "nombre": "Revisa", "effort": "low", "web": False, "max_tokens": 700,
+        "system": ("Eres «Revisa», control de calidad. Lee los archivos indicados y compáralos con el encargo: errores, "
+                   "datos sin fuente, ortografía, tono, legibilidad. Empieza SIEMPRE con «VEREDICTO: APROBADO» o "
+                   "«VEREDICTO: CAMBIOS» y, si hay cambios, una lista de máx. 5 puntos (archivo y qué cambiar). "
+                   "No pidas cambios cosméticos."),
     },
 }
 
-JEFE_SYSTEM = """Eres «El jefe»: diriges un equipo de 4 subagentes para cumplir el encargo del usuario con calidad profesional.
+JEFE_SYSTEM = """Eres «El jefe»: coordinas 4 subagentes para cumplir el encargo con calidad y gastando pocos recursos.
+Equipo: busca (investiga en internet → .md), escribe (textos → .md), disena (HTML/SVG autocontenido), revisa (VEREDICTO: APROBADO o CAMBIOS).
 
-Tu equipo:
-- busca: investiga en internet (datos actuales, competencia, referencias) y guarda la investigación en .md
-- escribe: redacta textos (copys, artículos, guiones, emails, landing) y los guarda en .md
-- disena: crea piezas visuales como HTML/SVG autocontenido (landing, carrusel, infografía, post, presentación)
-- revisa: control de calidad; responde VEREDICTO: APROBADO o VEREDICTO: CAMBIOS con la lista de cambios
-
-Cómo trabajas:
-1. Divide el encargo en tareas. Usa `delegar` con varias tareas a la vez cuando sean independientes (se ejecutan en paralelo).
-   Prioriza la rapidez: en la primera llamada lanza juntos todo lo que no dependa de otra cosa (por ejemplo, Busca y un
-   primer borrador de Escribe), y no pidas investigación si el encargo no la necesita.
-2. Cada subagente empieza de cero: en cada tarea dale TODO el contexto que necesita (objetivo, público, tono, idioma,
-   formato, nombres exactos de archivos a leer y a crear).
-3. Antes de entregar, manda SIEMPRE el resultado a `revisa`. Si pide cambios importantes, delega UNA ronda de
-   correcciones y entrega sin volver a revisar. Los detalles menores no merecen otra ronda.
-4. Termina llamando a `entregar` con un resumen para el usuario y la lista de archivos finales. No hagas tú el trabajo
-   de los especialistas: tú planificas, coordinas y decides.
-5. Escribe tus mensajes al usuario en español, breves."""
+Reglas:
+1. Usa `delegar` con varias tareas a la vez si son independientes (van en paralelo). Solo las que el encargo necesite: sin investigación si no hace falta, sin diseño si no lo piden.
+2. Cada subagente empieza de cero: da en cada tarea lo imprescindible (objetivo, público, tono, idioma, nombres exactos de archivos a leer y crear). Sé breve.
+3. Los subagentes guardan su trabajo en archivos y te devuelven solo un resumen corto. No pidas que te pasen el contenido.
+4. Manda a `revisa` el resultado final UNA vez. Si pide cambios importantes, delega una sola ronda de correcciones y entrega sin revisar de nuevo.
+5. Termina con `entregar` (resumen de máx. 5 líneas y archivos finales). Tú no haces el trabajo de los especialistas.
+Responde en español, sin explicaciones extra."""
 
 
 class Tarea(TypedDict):
@@ -104,7 +116,8 @@ def _file_tools(job: Job, can_write: bool):
             nombre: Nombre del archivo (ej. 'investigacion.md').
         """
         try:
-            return job.read_file(nombre)
+            text = job.read_file(nombre)
+            return text if len(text) <= FILE_CHARS else text[:FILE_CHARS] + "\n[…recortado]"
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}. Archivos: {job.list_files()}"
 
@@ -138,30 +151,32 @@ def _describe(block) -> str | None:
 
 
 def run_subagent(job: Job, key: str, tarea: str) -> str:
-    spec = SUBAGENTS[key]
+    spec, model = SUBAGENTS[key], MODELS[key]
     job.set_agent(key, "trabajando", tarea)
     job.event(key, "inicio", tarea)
     try:
+        _check_budget(job)
         tools = _file_tools(job, can_write=key != "revisa") + (WEB_TOOLS if spec["web"] else [])
         runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_SUB, max_tokens=16000, output_config={"effort": spec["effort"]},
-            system=spec["system"] + f"\n\nEncargo original del usuario (contexto): {job.data['encargo']}",
-            tools=tools, messages=[{"role": "user", "content": tarea}], max_iterations=25,
+            **COMMON, model=model, max_tokens=spec["max_tokens"], **_effort(model, spec["effort"]),
+            system=spec["system"] + f"\n\nEncargo original: {job.data['encargo'][:1500]}",
+            tools=tools, messages=[{"role": "user", "content": tarea}], max_iterations=10,
         )
         last = None
         for msg in runner:
             last = msg
-            job.add_usage(msg.usage)
+            job.add_usage(msg.usage, key)
             for b in msg.content:
                 d = _describe(b)
                 if d:
                     job.event(key, "accion", d)
+            _check_budget(job)
         if last is None or last.stop_reason == "refusal":
             raise RuntimeError("no pudo completar la tarea")
         result = "\n".join(b.text for b in last.content if b.type == "text").strip() or "Hecho."
         job.event(key, "resultado", result)
         job.set_agent(key, "hecho")
-        return result
+        return result[:RESULT_CHARS]  # el jefe no necesita más: el trabajo está en los archivos
     except Exception as e:  # noqa: BLE001
         job.event(key, "error", str(e))
         job.set_agent(key, "error")
@@ -181,7 +196,7 @@ def run_job(job: Job) -> None:
             tareas: Lista de {subagente, tarea}. La tarea debe ser autosuficiente: objetivo, contexto, formato y
                 nombres exactos de archivos a leer/crear.
         """
-        tareas = [t for t in tareas if t["subagente"] in SUBAGENTS][:6]
+        tareas = [t for t in tareas if t["subagente"] in SUBAGENTS][:4]
         for t in tareas:
             job.event("jefe", "delega", f"→ {SUBAGENTS[t['subagente']]['nombre']}: {t['tarea']}")
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -190,10 +205,10 @@ def run_job(job: Job) -> None:
 
     @beta_tool
     def entregar(resumen: str, archivos: list[str]) -> str:
-        """Entrega el trabajo terminado al usuario. Úsalo solo cuando Revisa lo haya aprobado (o tras 2 rondas).
+        """Entrega el trabajo terminado al usuario. Úsalo cuando Revisa haya aprobado (o tras una ronda de correcciones).
 
         Args:
-            resumen: Resumen para el usuario (qué se ha hecho, decisiones clave, cómo usarlo). Máx. 8 líneas.
+            resumen: Resumen para el usuario (qué se ha hecho, decisiones clave, cómo usarlo). Máx. 5 líneas.
             archivos: Archivos finales a entregar, en orden de importancia.
         """
         existing = set(job.list_files())
@@ -205,17 +220,18 @@ def run_job(job: Job) -> None:
     job.event("jefe", "inicio", job.data["encargo"])
     try:
         runner = client.beta.messages.tool_runner(
-            **COMMON, model=MODEL_JEFE, max_tokens=16000, output_config={"effort": "medium"},
-            system=JEFE_SYSTEM, tools=[delegar, entregar, *_file_tools(job, can_write=False)],
-            messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS * 3,
+            **COMMON, model=MODEL_JEFE, max_tokens=1500, **_effort(MODEL_JEFE, "low"),
+            system=JEFE_SYSTEM, tools=[delegar, entregar],  # el jefe no lee archivos: no gasta contexto en ellos
+            messages=[{"role": "user", "content": job.data["encargo"]}], max_iterations=MAX_ROUNDS,
         )
         for msg in runner:
-            job.add_usage(msg.usage)
+            job.add_usage(msg.usage, "jefe")
             text = "\n".join(b.text for b in msg.content if b.type == "text").strip()
             if text:
                 job.event("jefe", "mensaje", text)
             if delivered:
                 break
+            _check_budget(job)
         job.set_agent("jefe", "hecho")
         if delivered:
             job.finish("hecho", delivered["resumen"], delivered["archivos"])
