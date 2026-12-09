@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")  # .env del proyecto (manda si repite una variable)
-load_dotenv(ROOT.parent / ".env")  # .env general de proyectos-claude (p. ej. ANTHROPIC_API_KEY)
+load_dotenv(ROOT.parent / ".env")  # .env general de proyectos-claude (este proyecto no usa ninguna clave)
 JOBS_DIR = Path(os.getenv("TRABAJOS", str(ROOT / "trabajos")))
 AGENTS = ["jefe", "busca", "escribe", "disena", "revisa"]
 ALLOWED_EXT = {".md", ".txt", ".html", ".svg", ".css", ".json", ".csv"}
@@ -28,9 +28,9 @@ class Job:
         self._lock = threading.RLock()
         self.data = {
             "id": self.id, "encargo": encargo, "modo": modo, "estado": "trabajando", "creado": datetime.now().isoformat(timespec="seconds"),
-            "fin": None, "resumen": None, "entregables": [], "error": None,
+            "fin": None, "resumen": None, "entregables": [], "error": None, "no_compatibles": [], "sin_llm": True,
             "agentes": {a: {"estado": "libre", "tarea": "", "trabajos": 0} for a in AGENTS},
-            "eventos": [], "uso": {"entrada": 0, "salida": 0, "por_agente": {}},
+            "eventos": [], "uso": {"entrada": 0, "salida": 0},  # siempre 0: no se usan modelos
         }
         self.save()
 
@@ -73,20 +73,6 @@ class Job:
             if estado == "trabajando":
                 a["trabajos"] += 1
             self.save()
-
-    def add_usage(self, usage, agent: str = "") -> None:
-        if usage is None:
-            return
-        with self._lock:
-            u = self.data["uso"]
-            tin = (usage.input_tokens or 0) + (getattr(usage, "cache_read_input_tokens", 0) or 0)
-            tout = usage.output_tokens or 0
-            u["entrada"] += tin
-            u["salida"] += tout
-            if agent:
-                a = u.setdefault("por_agente", {}).setdefault(agent, {"entrada": 0, "salida": 0})
-                a["entrada"] += tin
-                a["salida"] += tout
 
     def finish(self, estado: str, resumen: str | None = None, entregables: list[str] | None = None, error: str | None = None) -> None:
         with self._lock:

@@ -94,7 +94,7 @@
 
 <div class="wrap">
   <h1>Equipo de agentes</h1>
-  <div class="lead">Le das un encargo al jefe; él lo reparte entre sus subagentes, que trabajan a la vez, y te entrega el resultado revisado.</div>
+  <div class="lead">Modo <b>sin IA</b>: le das un encargo y el equipo lo reparte con reglas locales. Te devuelve <b>plantillas editables</b> (no contenido redactado), una búsqueda web normal si hay acceso, y una validación de estructura.</div>
 
   <div class="org" id="org">
     <svg class="links" id="links"></svg>
@@ -205,7 +205,7 @@ async function poll() {
     if (lastState === 'trabajando' && d.estado !== 'trabajando') { current = null; lastFiles = ''; }
     lastState = d.estado;
     addEvents(d.eventos); since = d.total_eventos; renderAgents(d.agentes); renderFiles(d);
-    $('usage').textContent = d.uso.salida ? `${Math.round((d.uso.entrada + d.uso.salida) / 1000)}K tokens` : '';
+    $('usage').textContent = 'Sin IA · 0 tokens';
     $('go').disabled = d.estado === 'trabajando';
     if (d.estado === 'trabajando') timer = setTimeout(poll, 1200);
     else if (d.estado === 'error') addEvents([{ agente:'jefe', tipo:'error', texto: d.error || 'Error' }]);

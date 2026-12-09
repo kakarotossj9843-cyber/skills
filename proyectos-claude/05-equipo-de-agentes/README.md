@@ -1,66 +1,77 @@
-# 👑 Proyecto 5/5 — Equipo de agentes
+# 👑 Proyecto 5/5 — Equipo de agentes (modo sin IA)
 
-Un **jefe** y cuatro **subagentes** especialistas. Tú le das un encargo al jefe; él lo divide, lo reparte
-(los subagentes trabajan **a la vez**), lo manda a revisión y te entrega el resultado. Es como tener empleados.
+> **Esta versión no llama a ningún LLM ni a servicios de IA.** No necesita clave de API, no gasta tokens y funciona
+> sin conexión (salvo la búsqueda web normal, que se puede desactivar). No genera contenido inteligente:
+> **reparte el encargo con reglas locales y te devuelve plantillas editables**, y te dice con claridad qué no puede hacer.
 
-| Agente | Qué hace | Herramientas |
+| Agente | Qué hace en este modo | Qué NO hace |
 |---|---|---|
-| 👑 **El jefe** | planifica, delega, decide y entrega | delegar (en paralelo), leer archivos, entregar |
-| 🔎 **Busca** | investiga en internet con fuentes | búsqueda web, leer webs, guardar archivos |
-| ✍️ **Escribe** | redacta textos (copys, artículos, guiones, emails) | leer/guardar archivos |
-| 🎨 **Diseña** | crea piezas visuales en HTML/SVG (landing, carrusel, infografía) | leer/guardar archivos |
-| ✅ **Revisa** | control de calidad: «APROBADO» o lista de cambios | leer archivos |
-
-El jefe siempre pasa el trabajo por **Revisa** y, si pide cambios, lo corrige (máx. 2 rondas).
-
-![Equipo de agentes](captura.png)
+| 👑 **El jefe** | Lee el encargo con reglas (palabras clave) y decide qué pasos hacen falta | No entiende el encargo: detecta palabras como «landing», «email», «investiga»… |
+| 🔎 **Busca** | Búsqueda web **normal** en DuckDuckGo y lista los resultados (título, enlace, extracto) | No resume ni verifica. Sin acceso a internet, lo dice y deja notas para rellenar |
+| ✍️ **Escribe** | Crea una plantilla Markdown según el tipo (artículo, email, guion, landing, carrusel, genérica) | No redacta nada: cada hueco es `[COMPLETAR: …]` |
+| 🎨 **Diseña** | Crea una plantilla HTML válida (landing, carrusel, infografía, genérica), responsive y sin JavaScript | No diseña a medida ni genera imágenes |
+| ✅ **Revisa** | Valida estructura: archivos no vacíos, HTML bien cerrado, sin scripts ni recursos externos, `lang`, viewport, campos por rellenar | No juzga calidad, ortografía, tono ni veracidad |
 
 ## Instalación y uso
 
 ```bash
 cd 05-equipo-de-agentes
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env   # opcional si ya tienes la clave en proyectos-claude/.env
+pip install -r requirements.txt          # solo fastapi, uvicorn y python-dotenv
 
-uvicorn equipo.server:app --port 8004     # web → http://localhost:8004
-python -m equipo "Crea una landing para mi curso de IA"   # o desde la terminal
+uvicorn equipo.server:app --port 8004    # web → http://localhost:8004
+python -m equipo "Crea una landing para mi curso de IA"   # o desde la terminal (añade --mini)
 ```
 
-En la web ves el organigrama en directo (qué agente trabaja y en qué), el registro de actividad y los
-entregables con vista previa. Cada trabajo se guarda en `trabajos/<id>/archivos/`.
+La web y la terminal son las mismas de siempre. Cada trabajo se guarda en `trabajos/<id>/archivos/` con los mismos
+archivos: `investigacion.md`, `textos.md` y `diseno.html` (solo los que el encargo necesite). Abre las plantillas,
+sustituye cada `[COMPLETAR: …]` y listo.
 
-Ideas de encargos:
-- «Investiga las 5 tendencias de IA de este mes, escribe un artículo de 800 palabras y diseña una infografía.»
-- «Landing para mi curso de 97 €: investiga la competencia, escribe los textos y diséñala.»
-- «Carrusel de Instagram de 6 diapositivas con consejos para usar Claude en el trabajo.»
+## Tareas que no se pueden hacer sin un LLM
 
-**⚡ Modo mini:** marca la casilla en la web (o `python -m equipo --mini "…"`) para encargos simples: solo
-trabajan Escribe y Diseña, sin investigación ni revisión y con menos vueltas. Cuesta bastante menos; úsalo
-cuando no necesites datos de internet ni segunda opinión.
+Si el encargo pide algo de esto, el equipo **no finge hacerlo**: lo avisa en el registro, en el resumen y en
+`textos.md`, y te deja una plantilla para hacerlo a mano.
 
-**Cómo trabaja ahora (v2, por defecto):** los 4 agentes siguen haciendo su parte, pero con un proceso fijo y
-barato: el jefe hace un plan en **una** llamada → Busca → Escribe → Diseña → Revisa → una ronda de correcciones
-si hace falta → entrega. Cada agente recibe el trabajo del anterior dentro de su encargo (no gasta turnos leyendo
-archivos), responde una sola vez (el código guarda su respuesta) y el resumen final lo compone el código.
-Si prefieres el jefe que decide libremente con herramientas (más flexible y más caro): `EQUIPO_JEFE=agente`.
+- Traducir textos · resumir o sintetizar · analizar o interpretar datos o textos
+- Escribir código a medida · generar imágenes, logos, audio o música
+- Redactar, diseñar a medida o revisar la calidad de lo escrito (el equipo solo da plantillas y valida estructura)
 
-## Seguridad
+Las reglas son palabras clave (`equipo/reglas.py`): pueden fallar con encargos muy rebuscados. Si no reconocen nada,
+ofrecen una plantilla genérica.
 
-- Los agentes solo pueden leer y escribir dentro de la carpeta de su trabajo, y solo texto (.md, .html, .svg…).
-- Las piezas HTML que crean se muestran aisladas (sin JavaScript ni acceso a la aplicación).
-- **Modo ahorro (v2):** cada agente usa el modelo más barato que le sirve (Haiku para el jefe, Busca, Escribe y Revisa; Sonnet
-  para Diseña), sin razonamiento extendido, con límites de salida por agente, el jefe sin leer
-  archivos y los subagentes devolviéndole solo un resumen corto (el contenido va en los archivos). Hay un tope de
-  tokens por trabajo (`EQUIPO_MAX_TOKENS`, 120 000 por defecto) y la web/`job.json` muestran el gasto por agente.
-  La búsqueda web es propia (`equipo/web.py`): consulta DuckDuckGo, descarga las páginas, las reduce a unos
-  2 500 caracteres de texto útil y guarda el resultado en `cache/web.json` durante 7 días, así que repetir un tema
-  no vuelve a gastar. Solo accede a webs públicas (bloquea direcciones locales/privadas). Si prefieres las
-  herramientas de búsqueda de Anthropic, pon `EQUIPO_BUSQUEDA=claude`. Pruebas: `python -m unittest discover -s tests`.
-  Para más calidad, pon `claude-opus-5-5` en los modelos que quieras (ver `.env.example`).
+## Internet y privacidad
 
-## ¿Y sin servidor propio?
+- Lo único que sale a internet es **una búsqueda en `html.duckduckgo.com`** (si el encargo pide investigar). Es una
+  búsqueda web normal, sin IA. Se guarda 7 días en `cache/web.json`.
+- Para que **nada** salga a internet: `EQUIPO_BUSQUEDA=off` en `.env`. Verás «Investigación NO disponible» y
+  notas para rellenar. El modo mini (casilla ⚡) tampoco busca.
+- El buscador puede bloquear peticiones automáticas o cambiar su HTML: en ese caso la investigación queda como no disponible.
+- Los agentes solo escriben dentro de la carpeta del trabajo (.md, .html…). Las piezas HTML se muestran aisladas (sin JavaScript).
+- Este proyecto no lee ni necesita ninguna clave. Si existe un `.env` en `proyectos-claude/` (con claves de otros
+  proyectos), se carga como siempre, pero este código no las usa y no se modifica ni se borra.
 
-Esta versión corre en tu ordenador con la API de mensajes de Claude. Anthropic también ofrece **Managed Agents**
-(beta), que aloja el bucle de los agentes y sus herramientas en la nube con equipos multiagente nativos; es una
-alternativa si prefieres no mantener el servidor.
+## Configuración (`.env`, todo opcional)
+
+`EQUIPO_BUSQUEDA` (`ddg` | `off`) · `EQUIPO_CACHE_DIAS` · `EQUIPO_MAX_TRABAJOS` · `EQUIPO_WEB_TOKEN`.
+Se eliminaron las variables de modelos, `MAX_TOKENS`, `MODO_RAPIDO` y la dependencia `anthropic`.
+
+## Pruebas
+
+```bash
+cd 05-equipo-de-agentes
+pip install -r requirements.txt httpx     # httpx lo necesita el cliente de pruebas de FastAPI
+python -m unittest discover -s tests -v
+```
+
+- `test_reglas.py` — planificación por reglas y tareas no compatibles.
+- `test_plantillas_validar.py` — plantillas, escape del encargo y validadores de Markdown/HTML.
+- `test_sin_llm.py` — **intercepta DNS y sockets** y comprueba que solo se intenta `html.duckduckgo.com` (y nada con
+  `EQUIPO_BUSQUEDA=off` o en modo mini), que no hay SDK ni proveedores de IA en el código, la estructura de los
+  trabajos, errores, la API web y la CLI. Las pruebas usan carpetas temporales: no tocan tus trabajos ni tu caché.
+
+## Limitaciones
+
+- Las plantillas no sustituyen al contenido: hay que rellenarlas a mano.
+- La app móvil (`../movil/equipo`) es otra implementación en JavaScript, **sigue usando modelos** y no forma parte de este modo.
+- `servidor.py`, `iniciar.py` y `render.yaml` (en `proyectos-claude/`) siguen pidiendo `ANTHROPIC_API_KEY` porque los
+  proyectos 1-4 la necesitan; el 5 funciona igualmente sin ella.

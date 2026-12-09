@@ -9,7 +9,7 @@
   "orientation": "portrait-primary",
   "background_color": "#100905",
   "theme_color": "#1d120b",
-  "description": "Equipo de agentes — hecho con Claude",
+  "description": "Equipo de agentes — modo sin IA (plantillas y reglas locales)",
   "icons": [
     {
       "src": "icon-192.png",
