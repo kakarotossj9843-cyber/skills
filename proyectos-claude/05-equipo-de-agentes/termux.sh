@@ -8,9 +8,8 @@ cd "$(dirname "$0")"
 if [ ! -f .instalado ]; then
   echo "▶ Instalando paquetes de Termux (puede tardar varios minutos)…"
   pkg update -y
-  pkg install -y python rust clang make binutils libffi openssl
+  pkg install -y python python-pip rust clang make binutils libffi openssl
   export ANDROID_API_LEVEL="$(getprop ro.build.version.sdk)"   # lo necesita la compilación de pydantic-core
-  pip install --upgrade pip
   # uvicorn SIN [standard]: uvloop y httptools no compilan bien en Termux
   pip install fastapi uvicorn python-dotenv anthropic openai
   touch .instalado
